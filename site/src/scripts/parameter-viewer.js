@@ -264,7 +264,7 @@ export function initParameterViewer(root, strings, data, assets = null) {
       if (cam) rearItems.push({ p: d.frames[cam.frame].origin, r: (cam.window_diameter || 12) / 2, lens: true });
     }
     for (const e of Object.values(d.extras || {})) {
-      if (e.position_in_body[2] < -0.5) rearItems.push({ p: e.position_in_body, r: (e.diameter || Math.max(e.width || 0, e.height || 0) || 3) / 2, lens: false });
+      if (e.position_in_body[2] < -0.5) rearItems.push({ p: e.position_in_body, r: (e.diameter || e.keepout_diameter || Math.max(e.keepout_width || 0, e.keepout_height || 0) || 3) / 2, lens: false });
     }
     let zTop = zBack;
     if (plateau && rearItems.length) {
@@ -292,7 +292,7 @@ export function initParameterViewer(root, strings, data, assets = null) {
     // flash, microphone, LiDAR, ...
     if ($("extras").checked) {
       for (const [name, e] of Object.entries(d.extras || {})) {
-        const p = e.position_in_body, r = (e.diameter || 2.5) / 2, front = p[2] > -0.5;
+        const p = e.position_in_body, r = (e.diameter || e.keepout_diameter || 2.5) / 2, front = p[2] > -0.5;
         group.add(disc(Math.min(r, 4), p[0], p[1], p[2] + (front ? 0.05 : -0.05), name === "flash" ? 0xf3e4b0 : 0x2a2f38, !front));
       }
     }

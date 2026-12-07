@@ -141,11 +141,34 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def setup_logging(level: int = logging.INFO) -> str:
+    """Configure the CLI's log output; returns which backend was used.
+
+    With the optional ``sharklog`` (``pip install "imuninn[log]"``, version 0.2 or later) the
+    ``imuninn.*`` loggers print coloured ``[LEVEL]: message [time](file:line)`` lines (colour only
+    on a terminal); other libraries then show only their warnings and errors. Without it, the root
+    logger prints every library's INFO lines in plain text, as before.
+    """
+    try:
+        from importlib.metadata import version
+
+        import sharklog  # type: ignore
+
+        major, minor = (int(x) for x in version("sharklog").split(".")[:2])
+        if (major, minor) < (0, 2):  # 0.1 writes colour codes even into files and pipes
+            raise ImportError("sharklog < 0.2")
+    except (ImportError, ValueError):
+        logging.basicConfig(level=level, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+        return "logging"
+    sharklog.init("imuninn", level=level)
+    return "sharklog"
+
+
 def main(argv: list[str] | None = None) -> None:
     """Entry point of the `imuninn` command."""
     p = build_parser()
     args = p.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    setup_logging()
     if args.cmd == "list":
         _list(args)
     elif args.cmd == "watch":

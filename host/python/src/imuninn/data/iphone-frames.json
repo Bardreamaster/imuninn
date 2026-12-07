@@ -414,8 +414,8 @@
     },
     "lidar": {
      "position_in_body": [10.25, 42.905, -8.33],
-     "width": 4.55,
-     "height": 7.55,
+     "keepout_width": 4.55,
+     "keepout_height": 7.55,
      "keepout_cone_deg": 80,
      "note": "drawing calls it REAR CAMERA 4; keep-out on the plateau (detail J), not the sensor window"
     }
@@ -575,8 +575,8 @@
     },
     "lidar": {
      "position_in_body": [10.475, 46.25, -8.65],
-     "width": 5.09,
-     "height": 8.09,
+     "keepout_width": 5.09,
+     "keepout_height": 8.09,
      "keepout_cone_deg": 80,
      "note": "drawing calls it REAR CAMERA 4; keep-out on the plateau (detail J), not the sensor window"
     }
@@ -991,10 +991,10 @@
     },
     "lidar": {
      "position_in_body": [5.68, 38.005, -9.33],
-     "width": 4.06,
-     "height": 7.06,
+     "keepout_width": 4.06,
+     "keepout_height": 7.06,
      "keepout_cone_deg": 77,
-     "note": "rear-sensor keep-out on the plateau (detail H), not the sensor window; u assumed on the 30.08 line"
+     "note": "rear-sensor keep-out on the plateau (detail H), not the sensor window; centred on the 30.08 section line"
     }
    },
    "review": {
@@ -1148,10 +1148,10 @@
     },
     "lidar": {
      "position_in_body": [8.955, 45.07, -9.33],
-     "width": 4.06,
-     "height": 7.06,
+     "keepout_width": 4.06,
+     "keepout_height": 7.06,
      "keepout_cone_deg": 77,
-     "note": "rear-sensor keep-out on the plateau (detail J), not the sensor window; u assumed on the 30.08 line"
+     "note": "rear-sensor keep-out on the plateau (detail J), not the sensor window; centred on the 30.08 section line"
     }
    },
    "review": {
@@ -1563,10 +1563,10 @@
     },
     "lidar": {
      "position_in_body": [3.6, 36.235, -9.7],
-     "width": 4.92,
-     "height": 8.96,
+     "keepout_width": 4.92,
+     "keepout_height": 8.96,
      "keepout_cone_deg": 62.08,
-     "note": "rear-sensor keep-out rectangle on the plateau (4.92 x 8.96), not the sensor window; u assumed on the 32.12 section line"
+     "note": "rear-sensor keep-out rectangle on the plateau (4.92 x 8.96), not the sensor window; centred on the 32.12 section line"
     }
    },
    "review": {
@@ -1720,10 +1720,10 @@
     },
     "lidar": {
      "position_in_body": [6.665, 42.86, -9.7],
-     "width": 4.78,
-     "height": 8.82,
+     "keepout_width": 4.78,
+     "keepout_height": 8.82,
      "keepout_cone_deg": 62.08,
-     "note": "rear-sensor keep-out rectangle on the plateau, not the sensor window; u assumed on the 32.12 section line"
+     "note": "rear-sensor keep-out rectangle on the plateau, not the sensor window; centred on the 32.12 section line"
     }
    },
    "review": {
@@ -2133,12 +2133,16 @@
      "position_in_body": [3.14, 63.085, -10.3],
      "diameter": 6.92
     },
+    "rear_mic": {
+     "position_in_body": [-2.65, 39.445, -10.3],
+     "diameter": 0.75
+    },
     "lidar": {
-     "position_in_body": [3.14, 34.485, -10.3],
-     "diameter": 14.37,
+     "position_in_body": [3.14, 36.685, -10.3],
+     "keepout_diameter": 14.37,
      "keepout_cone_deg": 80.75,
      "cone_base_from_cover_glass": 5.89,
-     "note": "Ø14.37 is the keep-out circle on the plateau, not the sensor window; u assumed on the 32.16 line"
+     "note": "Rear sensor (LiDAR) keep-out circle contacting the plateau (Ø14.37), centred on the 32.16 section line J-J; the drawing does not show the sensor window itself, so its size is unknown."
     }
    },
    "review": {
@@ -2290,11 +2294,15 @@
      "position_in_body": [6.205, 69.71, -10.3],
      "diameter": 6.9
     },
+    "rear_mic": {
+     "position_in_body": [0.415, 46.07, -10.3],
+     "diameter": 0.75
+    },
     "lidar": {
      "position_in_body": [6.205, 41.71, -10.3],
-     "diameter": 14.62,
+     "keepout_diameter": 14.62,
      "keepout_cone_deg": 80.75,
-     "note": "Ø14.62 is the keep-out circle on the plateau, not the sensor window; u assumed on the 32.16 line"
+     "note": "Rear sensor (LiDAR) keep-out circle contacting the plateau (Ø14.62), centred on the 32.16 section line J-J; the drawing does not show the sensor window itself, so its size is unknown."
     }
    },
    "review": {
@@ -2630,7 +2638,7 @@
      "verified": false
     },
     "cam_telephoto_optical": {
-     "origin": [3.545, 51.015, -12.53],
+     "origin": [3.565, 51.015, -12.53],
      "R": [[0, -1, 0], [-1, 0, 0], [0, 0, -1]],
      "definition": "Centre of the lens window, on the outer surface of the camera cover glass. OpenCV optical axes of the native image: +X image right (body -Y), +Y image down (body -X), +Z the viewing direction (out of the back).",
      "provenance": "role_inferred",
@@ -2685,7 +2693,7 @@
      "facing": "back",
      "window_diameter": 16.2,
      "keepout_cone_deg": 25,
-     "keepout_cone_base": [3.545, 51.015, -7.23],
+     "keepout_cone_base": [3.565, 51.015, -7.23],
      "drawing_label": "REAR CAMERA 3",
      "role_basis": "inferred: narrowest keep-out cone (25 deg)"
     },
@@ -2697,8 +2705,19 @@
    },
    "extras": {
     "flash": {
-     "position_in_body": [3.545, 64.585, -10.3],
+     "position_in_body": [3.565, 64.585, -10.3],
      "diameter": 6.92
+    },
+    "rear_mic": {
+     "position_in_body": [-2.275, 40.665, -10.3],
+     "diameter": 0.75
+    },
+    "lidar": {
+     "position_in_body": [3.565, 36.665, -10.3],
+     "keepout_diameter": 15.73,
+     "keepout_cone_deg": 68,
+     "cone_base_from_cover_glass": 7.28,
+     "note": "Rear sensor (LiDAR) keep-out circle contacting the plateau (Ø15.73, sheet 3 detail P), centred on the 32.16 section line J-J; the drawing does not show the sensor window itself, so its size is unknown."
     }
    },
    "review": {
@@ -2781,7 +2800,7 @@
      "verified": false
     },
     "cam_telephoto_optical": {
-     "origin": [6.61, 57.725, -12.53],
+     "origin": [6.63, 57.725, -12.53],
      "R": [[0, -1, 0], [-1, 0, 0], [0, 0, -1]],
      "definition": "Centre of the lens window, on the outer surface of the camera cover glass. OpenCV optical axes of the native image: +X image right (body -Y), +Y image down (body -X), +Z the viewing direction (out of the back).",
      "provenance": "role_inferred",
@@ -2836,7 +2855,7 @@
      "facing": "back",
      "window_diameter": 16.2,
      "keepout_cone_deg": 25,
-     "keepout_cone_base": [6.61, 57.725, -7.23],
+     "keepout_cone_base": [6.63, 57.725, -7.23],
      "drawing_label": "REAR CAMERA 3",
      "role_basis": "inferred: narrowest keep-out cone (25 deg)"
     },
@@ -2848,8 +2867,19 @@
    },
    "extras": {
     "flash": {
-     "position_in_body": [6.61, 71.295, -10.3],
+     "position_in_body": [6.63, 71.295, -10.3],
      "diameter": 6.92
+    },
+    "rear_mic": {
+     "position_in_body": [0.79, 47.375, -10.3],
+     "diameter": 0.75
+    },
+    "lidar": {
+     "position_in_body": [6.63, 43.375, -10.3],
+     "keepout_diameter": 15.73,
+     "keepout_cone_deg": 68,
+     "cone_base_from_cover_glass": 7.28,
+     "note": "Rear sensor (LiDAR) keep-out circle contacting the plateau (Ø15.73, sheet 3 detail P), centred on the 32.16 section line J-J; the drawing does not show the sensor window itself, so its size is unknown."
     }
    },
    "review": {
@@ -3827,7 +3857,7 @@
     },
     "lidar": {
      "position_in_body": [-25.17, 47.555, -11.53],
-     "diameter": 6.8,
+     "diameter": 6.9,
      "keepout_cone_deg": 84,
      "cone_base_from_cover_glass": 10.28
     },

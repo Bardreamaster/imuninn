@@ -1,12 +1,14 @@
 // Orchestrates the servers, sources, encoder, config and per-client sinks.
 // The phone is the server (§6.7): PCs discover it over NSD and connect.
 // Owns all state; the Expo module is a thin adapter over this class (§4.2).
-// Port of ios/Core/SessionManager.swift; AR mode is not available yet (see ArSource).
+// Port of ios/Core/SessionManager.swift.
 package expo.modules.muninncore.core
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.SurfaceTexture
 import android.os.BatteryManager
 import android.os.Build
@@ -17,6 +19,8 @@ import io.imuninn.proto.ConfigChanged
 import io.imuninn.proto.ConfigResult
 import io.imuninn.proto.ControlMessage
 import io.imuninn.proto.DataMessage
+import io.imuninn.proto.DepthCompression
+import io.imuninn.proto.DepthFrame
 import io.imuninn.proto.DeviceConfig
 import io.imuninn.proto.DeviceHealth
 import io.imuninn.proto.DeviceInfo
@@ -41,7 +45,8 @@ data class ClientStatus(
 )
 
 data class Status(
-  var server: String = "stopped",           // starting | listening | failed: … | stopped
+  var server: String = "stopped",           // starting | listening | failed | stopped
+  var serverError: String = "",             // last listener error (shown in the server card)
   var serviceName: String = "",
   var addresses: List<String> = emptyList(),   // "wlan0 10.0.0.5"
   var controlPort: Int = 0,
@@ -55,11 +60,15 @@ data class Status(
   var imuHz: Double = 0.0,
   var videoHz: Double = 0.0,
   var depthHz: Double = 0.0,
+  var audioHz: Double = 0.0,
   var videoKbps: Double = 0.0,
   var encoderDropped: Long = 0,
   var configVersion: Int = 0,
   var remoteControlled: Boolean = false,
+  var blackScreen: Boolean = false,         // session.black_screen (phone button or remote)
   var writer: String = "",
+  var frameWidth: Int = 0,                  // current video format (sensor orientation)
+  var frameHeight: Int = 0,
   var recording: Boolean = false,
   var recordingFile: String = "",
   var recordingBytes: Long = 0,
@@ -82,7 +91,9 @@ class SessionManager private constructor(private val ctx: Context) {
   val data = DataServer()
   val file = FileSink(ctx)
   val camera = CameraSource(ctx)
+  val ar = ArSource(ctx)
   val imu = ImuSource(ctx)
+  val audio = AudioSource(ctx)
   val encoder = VideoEncoder()
   val profiles = ProfileStore(ctx)
   val config: ConfigStore
@@ -102,8 +113,19 @@ class SessionManager private constructor(private val ctx: Context) {
   private val imuCounter = RateCounter()
   private val videoCounter = RateCounter()
   private val depthCounter = RateCounter()
+  private val audioCounter = RateCounter()
+  private var depthSeq = 0L
+  private var depthFrameIndex = 0L
+  @Volatile private var background = false
+  private val deniedPermissions = HashSet<String>()
+  private val pendingPermissions = HashSet<String>()
   private val videoBytes = ByteRate()
   private var videoSeq = 0L
+  /**
+   * Lens of the video stream (VideoFrame.camera, v7). Set when the sources start, read on the
+   * encoder thread. Camera2 and the AR renderer never mirror, so VideoFrame.mirrored stays false.
+   */
+  @Volatile private var videoCamera = "back_wide"
   @Volatile private var clientList: List<Client> = emptyList()
   private var previewSurface: Surface? = null
   private var previewTexture: SurfaceTexture? = null
@@ -111,18 +133,27 @@ class SessionManager private constructor(private val ctx: Context) {
   var onStatus: ((Status) -> Unit)? = null
   var onConfigChanged: ((DeviceConfig) -> Unit)? = null
   var onModeChanged: (() -> Unit)? = null
+  /**
+   * Asks the user for a runtime permission and reports the answer. Set by the Expo module,
+   * which owns the activity; without it a missing permission is only reported as an error.
+   */
+  var requestPermission: ((String, (Boolean) -> Unit) -> Unit)? = null
+    set(value) { field = value; audio.requestPermission = value }
 
   init {
     val env = ConfigEnvironment()
-    env.arAvailable = ArSource.supported(ctx)
+    ar.probe()
+    env.arAvailable = ar.supported
+    env.arVideoFormats = ar.videoFormats
     env.lenses = camera.lenses.map { it.lens }
     env.cameraFormats = camera.lenses.associate { it.lens to it.formats }
     env.imuAvailable = imu.available
-    env.depthAvailable = false
+    env.depthAvailable = ar.supported && ar.depthSupported
+    env.audioAvailable = AudioSource.available(ctx)
     env.camera = CameraRanges.probe(camera.lenses.firstOrNull()?.characteristics)
     config = ConfigStore(env)
     camera.lenses.firstOrNull()?.let {
-      if (!it.timestampsRealtime) Log.w(TAG, "camera timestamps are not CLOCK_BOOTTIME on this device; video/IMU time bases may differ")
+      if (!it.timestampsRealtime) Log.i(TAG, "camera timestamps are not CLOCK_BOOTTIME on this device; they are moved onto it (cameraTimeToDeviceNs)")
     }
 
     control.onConnect = { c -> queue.execute { clientConnected(c) } }
@@ -131,12 +162,45 @@ class SessionManager private constructor(private val ctx: Context) {
     data.onAttach = { id, sink -> attachData(id, sink) }
     control.onAttachWs = { id, sink -> attachWs(id, sink) }
     imu.onSample = { s -> publishImu(s) }
+    ar.onPose = { p -> publishPose(p) }
+    ar.onDepth = { d -> publishDepth(d) }
+    ar.onError = { e -> lastError = e }
+    ar.wantVideo = { file.isRecording || clientList.any { it.subscribed.contains("rgb") && it.hasFrameSink } }
+    audio.onChunk = { c -> publishAudio(c) }
+    audio.onError = { e -> lastError = e }
+    if (ar.installNeeded) lastError = "Install or update Google Play Services for AR, then reopen the app to use AR mode"
     encoder.onFrame = { f -> publishVideo(f) }
     camera.onError = { e -> lastError = e }
     queue.scheduleAtFixedRate({ try { emitStatus() } catch (e: Exception) { Log.w(TAG, "status failed: $e") } }, 200, 200, TimeUnit.MILLISECONDS)
   }
 
   val isCameraMode: Boolean get() = config.isCameraMode
+
+  // MARK: app lifecycle (§11): no background capture, but the foreground must recover.
+
+  /** The activity is no longer visible: Android takes the camera away anyway. */
+  fun enterBackground() {
+    queue.execute {
+      if (background) return@execute
+      background = true
+      stopSources()
+      // Free the ports so another copy of the app (store build + dev build) can listen.
+      control.stop()
+      data.stop()
+      clientList = emptyList()
+    }
+  }
+
+  fun enterForeground() {
+    queue.execute {
+      if (!background) return@execute
+      background = false
+      control.restart()
+      data.restart()
+      clientList = emptyList()
+      if (sessionRunning || previewEnabled) restartSources()
+    }
+  }
 
   // MARK: server lifecycle
 
@@ -322,6 +386,7 @@ class SessionManager private constructor(private val ctx: Context) {
 
   fun startSession() {
     queue.execute {
+      deniedPermissions.clear()
       sessionRunning = true
       restartSources()
     }
@@ -337,6 +402,7 @@ class SessionManager private constructor(private val ctx: Context) {
   /** Preview-only: run the camera so the phone shows a picture, send nothing (§4.4). */
   fun setPreview(enabled: Boolean) {
     queue.execute {
+      if (enabled) deniedPermissions.clear()
       previewEnabled = enabled
       if (!sessionRunning) restartSources()
     }
@@ -349,21 +415,93 @@ class SessionManager private constructor(private val ctx: Context) {
       previewSurface = null
       previewTexture = texture
       if (texture != null) previewSurface = Surface(texture)
-      if (sessionRunning || previewEnabled) restartSources()
+      previewChanged()
     }
   }
 
-  private fun stopSources() {
+  /** A preview view went away; ignored if another view has taken over since. */
+  fun clearPreviewTexture(texture: SurfaceTexture) {
+    queue.execute {
+      if (previewTexture !== texture) return@execute
+      previewSurface?.release()
+      previewSurface = null
+      previewTexture = null
+      previewChanged()
+    }
+  }
+
+  /**
+   * The preview surface appeared or went away (full-screen toggle, preview switched off).
+   * IMU and audio keep running. In AR mode the renderer just swaps its output; Camera2
+   * needs a new capture session, so camera-mode video restarts (a short gap, then a keyframe).
+   */
+  private fun previewChanged() {
+    if (background || !(sessionRunning || previewEnabled)) return
+    if (!isCameraMode && ar.running) {
+      previewTexture?.setDefaultBufferSize(ar.width, ar.height)
+      ar.setPreview(if (previewTexture != null) previewSurface else null)
+    } else {
+      stopVideo()
+      startVideo()
+    }
+    onModeChanged?.invoke()
+  }
+
+  private fun stopVideo() {
     camera.stop()
-    imu.stop()
+    ar.stop()
     encoder.stop()
+  }
+
+  private fun stopSources() {
+    stopVideo()
+    imu.stop()
+    audio.stop()
+  }
+
+  /**
+   * True when `permission` is granted. Otherwise asks once (the sources restart when the
+   * user answers) and returns false; after a refusal it stays false until the next
+   * explicit start, so a denied dialog is not shown in a loop.
+   */
+  private fun ensurePermission(permission: String): Boolean {
+    if (ctx.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return true
+    val ask = requestPermission
+    if (ask == null || permission in deniedPermissions) return false
+    if (pendingPermissions.add(permission)) {
+      ask(permission) { ok ->
+        queue.execute {
+          pendingPermissions.remove(permission)
+          if (!ok) deniedPermissions.add(permission)
+          if (sessionRunning || previewEnabled) restartSources()
+        }
+      }
+    }
+    return false
   }
 
   private fun restartSources() {
     stopSources()
-    if (!(sessionRunning || previewEnabled)) return
-    if (isCameraMode) {
+    if (background || !(sessionRunning || previewEnabled)) return
+    startVideo()
+    if (sessionRunning && config.isEnabled("imu") && imu.available) {
+      imu.start(config.int("imu", "rate_hz").coerceAtLeast(10), config.bool("imu", "raw"))
+    }
+    restartAudio()
+    // Preview views re-layout for the (possibly new) format.
+    onModeChanged?.invoke()
+  }
+
+  /** Camera (or AR) plus the encoder, for the current mode and format. */
+  private fun startVideo() {
+    val wantEncoder = sessionRunning && config.isEnabled("rgb")
+    val bitrate = config.int("rgb", "bitrate_kbps") * 1000
+    val gop = config.int("rgb", "keyframe_interval").coerceAtLeast(1)
+    if (!ensurePermission(Manifest.permission.CAMERA)) {
+      lastError = "camera permission needed (Settings > Apps > iMuninn > Permissions)"
+    } else if (isCameraMode) {
       val lens = config.string("rgb", "lens").ifEmpty { "wide" }
+      videoCamera = wireCamera(camera.lens(lens)?.lens ?: camera.lenses.firstOrNull()?.lens ?: "wide")
       val fmt = config.string("rgb", "camera_format").ifEmpty { camera.formats(lens).firstOrNull() ?: "" }
       val (w, h, fps) = CameraSource.parse(fmt).takeIf { it.first > 0 } ?: Triple(1280, 720, 30)
       val targets = ArrayList<Surface>()
@@ -371,19 +509,30 @@ class SessionManager private constructor(private val ctx: Context) {
         t.setDefaultBufferSize(w, h)
         previewSurface?.let { targets += it }
       }
-      if (sessionRunning && config.isEnabled("rgb")) {
-        encoder.start(w, h, fps, config.int("rgb", "bitrate_kbps") * 1000, config.int("rgb", "keyframe_interval").coerceAtLeast(1))
-          ?.let { targets += it }
-      }
+      if (wantEncoder) encoder.start(w, h, fps, bitrate, gop)?.let { targets += it }
       if (targets.isNotEmpty()) {
+        if (lastError.startsWith("camera permission")) lastError = ""
         camera.start(lens, fmt, config.cameraSettings(), targets)
       }
-    } else {
-      lastError = "AR mode not implemented on Android"
+    } else if ((config.isEnabled("ar_pose") || config.isEnabled("rgb")) && ar.supported) {
+      val fmt = config.string("ar_pose", "video_format").ifEmpty { ar.videoFormats.firstOrNull() ?: "" }
+      val (w, h, fps) = CameraSource.parse(fmt).takeIf { it.first > 0 } ?: Triple(1920, 1080, 30)
+      previewTexture?.setDefaultBufferSize(w, h)
+      val enc = if (wantEncoder) encoder.start(w, h, fps, bitrate, gop) else null
+      if (lastError.startsWith("camera permission")) lastError = ""
+      videoCamera = "back_wide"   // ARCore tracks with the main back camera
+      ar.start(fmt, config.cameraSettings(), config.isEnabled("depth"), config.bool("depth", "smoothed"),
+        enc, if (previewTexture != null) previewSurface else null)
     }
-    if (sessionRunning && config.isEnabled("imu") && imu.available) {
-      imu.start(config.int("imu", "rate_hz").coerceAtLeast(10), config.bool("imu", "raw"))
-    }
+  }
+
+  /**
+   * The microphone only runs while capturing (never for the local preview) and restarts on
+   * its own, so audio parameter changes do not interrupt the camera.
+   */
+  private fun restartAudio() {
+    audio.stop()
+    if (!background && sessionRunning && config.isEnabled(AudioSource.STREAM_ID)) audio.start(config.audioSettings())
   }
 
   /** Local UI edits go through the same path as remote ones (§6.8). */
@@ -409,7 +558,11 @@ class SessionManager private constructor(private val ctx: Context) {
         "imu" to "raw", "imu" to "enabled", "ar_pose" to "enabled", "rgb" to "enabled", "depth" to "enabled" -> restartSources()
         "rgb" to "bitrate_kbps" -> encoder.setBitrate(c.value.i.toInt() * 1000)
         "rgb" to "keyframe_interval" -> encoder.setKeyframeInterval(c.value.i.toInt())
-        else -> if (c.stream == "rgb" && c.key in CameraControl.cameraKeys) camera.applyCamera(config.cameraSettings())
+        else -> when {
+          c.stream == "audio" -> restartAudio()
+          c.stream == "rgb" && c.key in CameraControl.cameraKeys ->
+            if (isCameraMode) camera.applyCamera(config.cameraSettings()) else ar.applyCamera(config.cameraSettings())
+        }
       }
     }
   }
@@ -445,17 +598,63 @@ class SessionManager private constructor(private val ctx: Context) {
     if (file.isRecording) file.write(msg)
   }
 
+  private fun publishPose(p: io.imuninn.proto.PoseSample) {
+    poseCounter.tick()
+    if (!sessionRunning) return
+    val msg = DataMessage.newBuilder().setPose(p.toBuilder().setHeader(stamp(p.header.toBuilder()))).build()
+    for (c in clientList) if (c.subscribed.contains(ArSource.POSE_STREAM_ID)) c.sendSample(msg)
+    if (file.isRecording) file.write(msg)
+  }
+
+  private fun publishAudio(a: io.imuninn.proto.AudioChunk) {
+    audioCounter.tick()
+    if (!sessionRunning) return
+    val msg = DataMessage.newBuilder().setAudio(a.toBuilder().setHeader(stamp(a.header.toBuilder()))).build()
+    // Reliable, in order, never skipped: a missing chunk is an audible click.
+    for (c in clientList) if (c.subscribed.contains(AudioSource.STREAM_ID)) c.sendFrame(msg, droppable = false, keyframe = true)
+    if (file.isRecording) file.write(msg)
+  }
+
+  private fun publishDepth(d: DepthData) {
+    if (!sessionRunning) return
+    depthFrameIndex++
+    val divisor = config.int("depth", "rate_divisor").coerceAtLeast(1)
+    if (depthFrameIndex % divisor != 0L) return
+    val wanted = file.isRecording || clientList.any { it.subscribed.contains("depth") && it.hasFrameSink }
+    if (!wanted) return
+    val compress = config.string("depth", "compression") != "none"
+    depthCounter.tick()
+    val conf = d.confidence
+    val f = DepthFrame.newBuilder()
+      .setHeader(stamp(Header.newBuilder().setStreamId("depth").setSeq(depthSeq++).setDeviceTimeNs(d.timeNs)))
+      .setWidth(d.width).setHeight(d.height)
+      .setCompression(if (compress) DepthCompression.DEPTH_COMPRESSION_LZ4 else DepthCompression.DEPTH_COMPRESSION_NONE)
+      .setDepthMm(com.google.protobuf.ByteString.copyFrom(if (compress) DepthPacker.appleLz4(d.depthMm) else d.depthMm))
+      .setIntrinsics(Intrinsics.newBuilder().setWidth(d.width).setHeight(d.height).setFx(d.fx).setFy(d.fy).setCx(d.cx).setCy(d.cy))
+      .setRotationDeg(ar.rotationDeg)
+      .setCamera("back_wide")   // ARCore depth is registered to the AR (main) camera image
+      .setMirrored(false)
+    if (conf != null) f.confidence = com.google.protobuf.ByteString.copyFrom(if (compress) DepthPacker.appleLz4(conf) else conf)
+    val msg = DataMessage.newBuilder().setDepth(f).build()
+    // Independent frames: never block, never skip for resync.
+    for (c in clientList) if (c.subscribed.contains("depth")) c.sendFrame(msg, droppable = true, keyframe = true)
+    if (file.isRecording) file.write(msg)
+  }
+
   private fun publishVideo(f: EncodedFrame) {
     videoCounter.tick()
     videoBytes.add(f.data.size)
-    val k = camera.intrinsics()
+    val arMode = !isCameraMode
+    val k = if (arMode) ar.intrinsics else camera.intrinsics()
     val v = VideoFrame.newBuilder()
-      .setHeader(stamp(Header.newBuilder().setStreamId("rgb").setSeq(videoSeq++).setDeviceTimeNs(f.timeNs)))
+      .setHeader(stamp(Header.newBuilder().setStreamId("rgb").setSeq(videoSeq++).setDeviceTimeNs(cameraTimeToDeviceNs(f.timeNs))))
       .setFormat(PixelFormat.PIXEL_FORMAT_H264_NAL)
       .setWidth(f.width).setHeight(f.height)
       .setKeyframe(f.keyframe)
       .setData(com.google.protobuf.ByteString.copyFrom(f.data))
-      .setRotationDeg(camera.rotationDeg)
+      .setRotationDeg(if (arMode) ar.rotationDeg else camera.rotationDeg)
+      .setCamera(videoCamera)
+      .setMirrored(false)        // Camera2 buffers are never mirrored, the front camera included
     if (k != null) {
       v.intrinsics = Intrinsics.newBuilder().setWidth(f.width).setHeight(f.height)
         .setFx(k.fx).setFy(k.fy).setCx(k.cx).setCy(k.cy).build()
@@ -476,6 +675,7 @@ class SessionManager private constructor(private val ctx: Context) {
     }
     val s = Status()
     s.server = control.state
+    s.serverError = control.lastError
     s.serviceName = serviceName
     s.addresses = NetInfo.ipv4Addresses().map { "${it.first} ${it.second}" }
     s.controlPort = control.port
@@ -487,16 +687,20 @@ class SessionManager private constructor(private val ctx: Context) {
     s.mode = if (isCameraMode) "camera" else "ar"
     s.sessionRunning = sessionRunning
     s.previewing = previewEnabled || sessionRunning
-    s.tracking = "none"
+    s.blackScreen = config.sessionBool("black_screen")
+    s.tracking = if (isCameraMode) "none" else ar.tracking
     s.poseHz = poseCounter.rate()
     s.imuHz = imuCounter.rate()
     s.videoHz = videoCounter.rate()
     s.depthHz = depthCounter.rate()
+    s.audioHz = audioCounter.rate()
     s.videoKbps = videoBytes.kbps()
     s.encoderDropped = encoder.dropped
     s.configVersion = config.snapshot().configVersion
     s.remoteControlled = remoteControlled
     s.writer = writerName
+    val (fw, fh, _) = CameraSource.parse(if (isCameraMode) camera.formatId else ar.videoFormatId)
+    s.frameWidth = fw; s.frameHeight = fh
     s.recording = file.isRecording
     s.recordingFile = file.file?.name ?: ""
     s.recordingBytes = file.bytes
@@ -529,7 +733,7 @@ class SessionManager private constructor(private val ctx: Context) {
       else -> DeviceHealth.BatteryState.BATTERY_UNSPECIFIED
     }
     h.lowPowerMode = pm?.isPowerSaveMode ?: false
-    h.poseHz = poseCounter.peek(); h.imuHz = imuCounter.peek(); h.videoFps = videoCounter.peek(); h.depthHz = depthCounter.peek()
+    h.poseHz = poseCounter.peek(); h.imuHz = imuCounter.peek(); h.videoFps = videoCounter.peek(); h.depthHz = depthCounter.peek(); h.audioHz = audioCounter.peek()
     h.videoKbps = videoBytes.peek()
     h.encoderDropped = encoder.dropped
     h.uptimeS = (deviceTimeNs() - startNs) / 1e9
@@ -539,6 +743,23 @@ class SessionManager private constructor(private val ctx: Context) {
   }
 
   // MARK: helpers
+
+  /** What the preview view needs to lay the picture out; null while nothing is running. */
+  class PreviewGeometry(
+    val width: Int, val height: Int,
+    /** Clockwise degrees that turn the sensor image upright in the phone's natural orientation. */
+    val sensorOrientation: Int,
+    /** Camera2 already rotates the buffer for the natural orientation; our GL (AR) output is raw. */
+    val prerotated: Boolean,
+  )
+
+  fun previewGeometry(): PreviewGeometry? {
+    return if (isCameraMode) {
+      if (camera.width <= 0) null else PreviewGeometry(camera.width, camera.height, camera.rotationDeg, true)
+    } else {
+      if (ar.width <= 0) null else PreviewGeometry(ar.width, ar.height, ar.rotationDeg, false)
+    }
+  }
 
   fun deviceInfoProto(): DeviceInfo {
     val d = LocalDeviceInfo.current(ctx)
@@ -551,6 +772,9 @@ class SessionManager private constructor(private val ctx: Context) {
       .setProtocolVersion(d.protocolVersion)
       .setAppVersion(d.appVersion)
       .setHasLidar(d.hasLidar)
+      .setFrameConvention(FRAME_CONVENTION)
+      // ar_capture_device_type is an AVCaptureDevice type name: left empty on Android, so clients
+      // assume the main camera, which is what ARCore tracks with.
       .build()
   }
 }
