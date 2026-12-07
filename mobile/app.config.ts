@@ -6,10 +6,15 @@ import type { ExpoConfig } from "expo/config";
 const dev = process.env.APP_VARIANT === "dev";
 const appId = "com.weijinqi.projects.imuninn" + (dev ? ".dev" : "");
 
+const version = "0.3.0";
+// Android versionCode from the version (0.3.0 -> 300, 1.12.4 -> 11204): an APK only installs
+// over an older one when this number does not go down.
+const [major, minor, patch] = version.split(".").map(Number);
+
 const config: ExpoConfig = {
   name: dev ? "iMuninn Dev" : "iMuninn",
   slug: "imuninn",
-  version: "0.3.0",
+  version,
   orientation: "default",   // follows the system rotation lock; layout adapts in App.tsx
   icon: dev ? "./assets/icon-dev.png" : "./assets/icon.png",
   userInterfaceStyle: "automatic", // theme.ts follows the system appearance (useColorScheme)
@@ -31,10 +36,11 @@ const config: ExpoConfig = {
   },
   android: {
     package: appId,
+    versionCode: major * 10000 + minor * 100 + patch,
     adaptiveIcon: {
-      backgroundColor: "#0B0F14",
+      // Same mark as assets/icon.png (iOS), cut out and scaled into the adaptive-icon safe zone.
+      backgroundColor: "#0C1015",
       foregroundImage: "./assets/android-icon-foreground.png",
-      backgroundImage: "./assets/android-icon-background.png",
       monochromeImage: "./assets/android-icon-monochrome.png",
     },
   },

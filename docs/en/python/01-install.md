@@ -15,6 +15,8 @@ Python 3.10 or newer. With [uv](https://docs.astral.sh/uv/): `uv pip install "im
 | `mcap` | `imuninn record / convert / info`, MCAP replay | mcap, mcap-protobuf-support |
 | `rerun` | `imuninn rerun` live viewer and MCAP playback | rerun-sdk, PyAV |
 | `mcp` | `imuninn-mcp`, an MCP server so agents can drive the phone | mcp, Pillow |
+| `models` | glTF export with `imuninn hardware export --format glb` (URDF / MJCF need nothing) | trimesh |
+| `log` | coloured CLI log lines with [sharklog](https://github.com/Bardreamaster/sharklog) (colour on a terminal only); other libraries then show only warnings and errors | sharklog ≥ 0.2 |
 | `all` | everything above | |
 
 The core depends only on protobuf, websockets, zeroconf, numpy, lz4 and pyyaml. The browser viewer (`imuninn web`) is part of the core: static files served from localhost that connect straight to the phone.

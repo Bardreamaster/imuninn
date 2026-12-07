@@ -1,7 +1,7 @@
 {
  "generator": "imuninn.models.export_bundle",
  "frame_convention": 1,
- "data_sha256": "8f02da05f48e04b0ad8992f0df858e011d9893038b39d1a7f1a9fef9ed165b01",
+ "data_sha256": "dfe42c9d9f9d192546e804201d1d6f5055b3f01a649d9c1f3b51b7ccc109579e",
  "units": "m",
  "note": "Frames match protocol/frames/iphone-frames.json. Geometry is approximate (a box, or a rounded box with an estimated corner radius in glb) and the mass is estimated from the volume.",
  "formats": {

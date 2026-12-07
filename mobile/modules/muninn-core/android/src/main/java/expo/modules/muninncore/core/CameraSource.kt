@@ -13,7 +13,10 @@ import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
 import android.media.MediaCodec
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -23,7 +26,13 @@ import android.view.Surface
 data class CameraIntrinsics(val width: Int, val height: Int, val fx: Double, val fy: Double, val cx: Double, val cy: Double)
 
 class CameraSource(ctx: Context) {
-  class LensInfo(val cameraId: String, val lens: String, val characteristics: CameraCharacteristics) {
+  /**
+   * `cameraId` is the id to open. `physicalId` is set for a lens that is only reachable as a
+   * physical camera behind a logical multi-camera (Pixel ultra-wide): the logical camera is
+   * opened and every output is bound to that physical id. `characteristics` are the lens's own.
+   */
+  class LensInfo(val cameraId: String, val lens: String, val characteristics: CameraCharacteristics,
+                 val physicalId: String? = null) {
     val sensorOrientation: Int = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
     val facingFront: Boolean = characteristics.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_FRONT
     val focalMm: Float = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f
@@ -138,6 +147,25 @@ class CameraSource(ctx: Context) {
           out += LensInfo(id, role, ch)
         }
       }
+      // Lenses hidden behind the main logical camera (no standalone camera id).
+      if (backs.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val (logicalId, logicalCh) = backs.first()
+        val wideFocal = logicalCh.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f
+        val caps = logicalCh.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
+        if (caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA)) {
+          for (pid in logicalCh.physicalCameraIds) {
+            if (backs.any { it.first == pid }) continue
+            val ch = try { manager.getCameraCharacteristics(pid) } catch (_: Exception) { continue }
+            val f = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f
+            val role = when {
+              f > 0f && f < wideFocal * 0.9f && out.none { it.lens == "ultra_wide" } -> "ultra_wide"
+              f > wideFocal * 1.1f && out.none { it.lens == "telephoto" } -> "telephoto"
+              else -> null
+            } ?: continue
+            out += LensInfo(logicalId, role, ch, physicalId = pid)
+          }
+        }
+      }
       front?.let { out += LensInfo(it.first, "front", it.second) }
     } catch (e: Exception) {
       Log.w(TAG, "camera enumeration failed: $e")
@@ -195,7 +223,7 @@ class CameraSource(ctx: Context) {
       for (t in targets) b.addTarget(t)
       applyControls(b)
       request = b
-      cam.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
+      val callback = object : CameraCaptureSession.StateCallback() {
         override fun onConfigured(s: CameraCaptureSession) {
           if (!running) { s.close(); return }
           session = s
@@ -205,7 +233,15 @@ class CameraSource(ctx: Context) {
           Log.w(TAG, "camera session configure failed")
           onError?.invoke("camera session configure failed")
         }
-      }, handler)
+      }
+      val physicalId = current?.physicalId
+      if (physicalId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        // Bind every output to the physical lens; the logical camera would otherwise pick one by zoom.
+        val outputs = targets.map { OutputConfiguration(it).apply { setPhysicalCameraId(physicalId) } }
+        cam.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, outputs, { handler.post(it) }, callback))
+      } else {
+        cam.createCaptureSession(targets, callback, handler)
+      }
     } catch (e: Exception) {
       Log.w(TAG, "camera session failed: $e")
       onError?.invoke("camera session failed: $e")

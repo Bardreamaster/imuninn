@@ -36,7 +36,7 @@
       <material name="iphone_lens" />
     </visual>
     <visual name="lens_telephoto">
-      <origin xyz="0.003545 0.051015 -0.01039" rpy="0 0 0" />
+      <origin xyz="0.003565 0.051015 -0.01039" rpy="0 0 0" />
       <geometry>
         <cylinder radius="0.0081" length="0.00428" />
       </geometry>
@@ -70,7 +70,7 @@
   <joint name="device_to_cam_telephoto_optical" type="fixed">
     <parent link="device" />
     <child link="cam_telephoto_optical" />
-    <origin xyz="0.003545 0.051015 -0.01253" rpy="3.14159265 0 -1.57079633" />
+    <origin xyz="0.003565 0.051015 -0.01253" rpy="3.14159265 0 -1.57079633" />
   </joint>
   <link name="cam_front_optical" />
   <joint name="device_to_cam_front_optical" type="fixed">

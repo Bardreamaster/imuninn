@@ -15,6 +15,8 @@ Python 3.10 及以上。推荐用 [uv](https://docs.astral.sh/uv/)：`uv pip ins
 | `mcap` | `imuninn record / convert / info`，MCAP 回放 | mcap、mcap-protobuf-support |
 | `rerun` | `imuninn rerun` 实时可视化与 MCAP 回放 | rerun-sdk、PyAV |
 | `mcp` | `imuninn-mcp`，让 agent 直接操作手机 | mcp、Pillow |
+| `models` | `imuninn hardware export --format glb` 导出 glTF（URDF / MJCF 不需要） | trimesh |
+| `log` | 命令行日志用 [sharklog](https://github.com/Bardreamaster/sharklog) 彩色输出（只在终端里上色）；第三方库只显示警告和错误 | sharklog ≥ 0.2 |
 | `all` | 以上全部 | |
 
 核心依赖只有 protobuf、websockets、zeroconf、numpy、lz4、pyyaml。浏览器查看器（`imuninn web`）包含在核心里，是一组静态文件，从 localhost 托管后直连手机。
