@@ -170,7 +170,15 @@ class ControlServer(private val ctx: Context) {
     val s = server ?: return
     server = null
     try { s.stop(500) } catch (_: Exception) {}
-    for (c in clientMap.values) { c.udp.disconnect(); c.tcp?.disconnect(); c.ws?.disconnect() }
+    // onClose reports each client while the server stops. One it has not reported by now would
+    // never be reported once the maps are cleared, and a config lease it held would stay held
+    // (every later write refused with 409). Removing through byConnection keeps it to one report.
+    for (conn in byConnection.keys.toList()) {
+      val c = byConnection.remove(conn) ?: continue
+      clientMap.remove(c.id)
+      c.udp.disconnect(); c.tcp?.disconnect(); c.ws?.disconnect()
+      onDisconnect?.invoke(c)
+    }
     for (s in dataSinks.values) s.disconnect()
     clientMap.clear()
     byConnection.clear()

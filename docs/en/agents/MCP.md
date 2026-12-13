@@ -24,7 +24,7 @@ When developing from source, use the absolute path of `host/python/.venv/bin/imu
 | `list_phones(timeout)` | Bonjour discovery (names, addresses) |
 | `connect(target)` | connect (name / IP / IP:port / empty = first found); returns the device info, every parameter definition (type, range, current value) and the current configuration |
 | `disconnect()` | disconnect |
-| `status()` | connection state, lease holder, per-stream counts / drops / rates, current configuration |
+| `status()` | connection state, lease holder, per-stream counts / drops / rates, current configuration; from protocol v8 also the phone's session state (running, recording, errors, clients) and the camera's actual focus / exposure / white balance |
 | `start_session()` / `stop_session()` | start / stop capture |
 | `set_param(key, value)` | change one parameter: `session.mode`, `session.<param>` (e.g. `session.black_screen` to darken the phone during long captures), `<stream>.enabled`, `<stream>.<param>` |
 | `list_profiles()` / `apply_profile(name_or_path)` | built-in or YAML profiles |

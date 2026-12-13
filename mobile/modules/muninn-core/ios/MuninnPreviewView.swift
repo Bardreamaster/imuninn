@@ -17,6 +17,10 @@ final class MuninnPreviewView: ExpoView {
     v.automaticallyUpdatesLighting = false
     v.rendersCameraGrain = false
     v.backgroundColor = .black
+    // ArSource replaces its ARSession after each stop; follow it for the life of the app.
+    NotificationCenter.default.addObserver(forName: ArSource.sessionReplacedNotification, object: nil, queue: .main) { [weak v] note in
+      if let s = note.object as? ARSession { v?.session = s }
+    }
     return v
   }()
   private static let sharedPreviewLayer: AVCaptureVideoPreviewLayer = {

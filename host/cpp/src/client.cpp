@@ -1,12 +1,16 @@
 #include "imuninn/client.hpp"
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <random>
@@ -16,13 +20,23 @@ namespace imuninn {
 
 namespace {
 
+// A send on a connection the phone has closed must fail with an error, not kill the process
+// with SIGPIPE: Linux takes a flag per call, macOS an option per socket (set in tcp_connect).
+#ifdef MSG_NOSIGNAL
+constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+constexpr int kSendFlags = 0;
+#endif
+
 int64_t wall_ns() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
              std::chrono::system_clock::now().time_since_epoch())
       .count();
 }
 
-int tcp_connect(const std::string& host, int port) {
+// Connects with a timeout: a phone that is off or on another network would otherwise block
+// the caller for the kernel's SYN timeout (minutes).
+int tcp_connect(const std::string& host, int port, int timeout_ms = 5000) {
   addrinfo hints{};
   hints.ai_family = AF_UNSPEC;
   hints.ai_socktype = SOCK_STREAM;
@@ -33,7 +47,19 @@ int tcp_connect(const std::string& host, int port) {
   for (addrinfo* p = res; p; p = p->ai_next) {
     fd = ::socket(p->ai_family, p->ai_socktype, p->ai_protocol);
     if (fd < 0) continue;
-    if (::connect(fd, p->ai_addr, p->ai_addrlen) == 0) break;
+    const int flags = fcntl(fd, F_GETFL, 0);
+    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    int r = ::connect(fd, p->ai_addr, p->ai_addrlen);
+    if (r != 0 && errno == EINPROGRESS) {
+      pollfd pfd{fd, POLLOUT, 0};
+      int err = 0;
+      socklen_t len = sizeof(err);
+      if (::poll(&pfd, 1, timeout_ms) == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0) r = 0;
+    }
+    if (r == 0) {
+      fcntl(fd, F_SETFL, flags);
+      break;
+    }
     ::close(fd);
     fd = -1;
   }
@@ -41,7 +67,18 @@ int tcp_connect(const std::string& host, int port) {
   if (fd < 0) throw std::runtime_error("cannot connect to " + host + ":" + std::to_string(port));
   int one = 1;
   setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+#ifdef SO_NOSIGPIPE
+  setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
   return fd;
+}
+
+// Receive timeout for blocking reads; 0 = wait forever.
+void set_recv_timeout(int fd, int timeout_ms) {
+  timeval tv{};
+  tv.tv_sec = timeout_ms / 1000;
+  tv.tv_usec = (timeout_ms % 1000) * 1000;
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 }
 
 bool read_exact(int fd, void* buf, size_t n) {
@@ -58,7 +95,7 @@ bool read_exact(int fd, void* buf, size_t n) {
 bool write_all(int fd, const void* buf, size_t n) {
   auto* p = static_cast<const uint8_t*>(buf);
   while (n > 0) {
-    ssize_t w = ::send(fd, p, n, 0);
+    ssize_t w = ::send(fd, p, n, kSendFlags);
     if (w <= 0) return false;
     p += w;
     n -= size_t(w);
@@ -186,7 +223,9 @@ void Client::connect() {
   setsockopt(udp_fd_, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
 
   ws_fd_ = tcp_connect(host_, control_port_);
+  set_recv_timeout(ws_fd_, 5000);   // a peer that accepts but never answers must not hang connect()
   ws_handshake(ws_fd_, host_, control_port_);
+  set_recv_timeout(ws_fd_, 0);
   closing_ = false;
   control_thread_ = std::thread([this] { control_loop(); });
 
@@ -194,7 +233,7 @@ void Client::connect() {
   hello.mutable_hello()->mutable_client()->set_name(client_name_);
   hello.mutable_hello()->mutable_client()->set_version("cpp-0.1");
   hello.mutable_hello()->set_udp_port(uint32_t(udp_port));
-  hello.mutable_hello()->set_protocol_version(5);
+  hello.mutable_hello()->set_protocol_version(kProtocolVersion);
   pb::ControlMessage welcome = request(std::move(hello));
   if (!welcome.has_welcome()) throw std::runtime_error("expected Welcome");
   device_ = welcome.welcome().device();
@@ -270,6 +309,7 @@ void Client::control_loop() {
     if (op == 0x8) break;
     pb::ControlMessage msg;
     if (!msg.ParseFromString(payload)) continue;
+    if (msg.has_session_state()) adopt_session_state(msg.session_state(), true);  // reply or broadcast (v8)
     if (msg.request_id() != 0) {
       std::lock_guard<std::mutex> lk(pending_mutex_);
       replies_[msg.request_id()] = std::move(msg);
@@ -284,8 +324,9 @@ void Client::control_loop() {
       if (on_config_) on_config_(msg.config_changed().config());
     }
   }
-  connected_ = false;
+  bool was_connected = connected_.exchange(false);
   pending_cv_.notify_all();
+  if (was_connected && !closing_ && on_disconnect_) on_disconnect_();
 }
 
 void Client::udp_loop() {
@@ -319,6 +360,10 @@ void Client::dispatch(const pb::DataMessage& msg) {
     case pb::DataMessage::kPose: h = &msg.pose().header(); break;
     case pb::DataMessage::kVideo: h = &msg.video().header(); break;
     case pb::DataMessage::kDepth: h = &msg.depth().header(); break;
+    case pb::DataMessage::kAudio: h = &msg.audio().header(); break;
+    case pb::DataMessage::kHealth: h = &msg.health().header(); break;
+    case pb::DataMessage::kLocation: h = &msg.location().header(); break;
+    case pb::DataMessage::kBarometer: h = &msg.barometer().header(); break;
     default: break;
   }
   if (h) {
@@ -333,8 +378,29 @@ void Client::dispatch(const pb::DataMessage& msg) {
     case pb::DataMessage::kPose: if (on_pose_) on_pose_(msg.pose()); break;
     case pb::DataMessage::kVideo: if (on_video_) on_video_(msg.video()); break;
     case pb::DataMessage::kDepth: if (on_depth_) on_depth_(msg.depth()); break;
+    case pb::DataMessage::kAudio: if (on_audio_) on_audio_(msg.audio()); break;
+    case pb::DataMessage::kHealth:
+      if (msg.health().has_session()) adopt_session_state(msg.health().session(), false);  // counters only
+      if (on_health_) on_health_(msg.health());
+      break;
+    case pb::DataMessage::kLocation: if (on_location_) on_location_(msg.location()); break;
+    case pb::DataMessage::kBarometer: if (on_barometer_) on_barometer_(msg.barometer()); break;
+    case pb::DataMessage::kGap: if (on_gap_) on_gap_(msg.gap()); break;
     default: break;
   }
+}
+
+void Client::adopt_session_state(const pb::SessionState& st, bool notify) {
+  {
+    std::lock_guard<std::mutex> lk(config_mutex_);
+    session_state_ = st;
+  }
+  if (notify && on_session_state_) on_session_state_(st);
+}
+
+pb::SessionState Client::session_state() const {
+  std::lock_guard<std::mutex> lk(config_mutex_);
+  return session_state_;
 }
 
 void Client::start() { pb::ControlMessage m; m.mutable_session_control()->set_action(pb::SessionControl::ACTION_START); send(m); }
@@ -347,6 +413,15 @@ void Client::subscribe(const std::vector<std::string>& streams, bool unsubscribe
   for (const auto& s : streams) m.mutable_subscribe()->add_stream_ids(s);
   m.mutable_subscribe()->set_unsubscribe(unsubscribe);
   send(m);
+}
+
+pb::DeviceConfig Client::fetch_config() {
+  pb::ControlMessage m;
+  m.mutable_get_config();
+  pb::ControlMessage reply = request(std::move(m));
+  std::lock_guard<std::mutex> lk(config_mutex_);
+  if (reply.has_config()) config_ = reply.config();
+  return config_;
 }
 
 pb::ConfigResult Client::set_config(const pb::DeviceConfig& patch) {
@@ -369,7 +444,10 @@ pb::ConfigResult Client::set_value(const std::string& key, pb::Value value) {
   auto dot = key.find('.');
   std::string head = key.substr(0, dot), rest = dot == std::string::npos ? "" : key.substr(dot + 1);
   if (head == "session" && rest == "mode") {
-    patch.set_mode(value.s() == "camera" ? pb::SESSION_MODE_CAMERA : pb::SESSION_MODE_AR);
+    // Anything else must not reach the phone as a mode: it would switch the session.
+    if (value.s() == "ar") patch.set_mode(pb::SESSION_MODE_AR);
+    else if (value.s() == "camera") patch.set_mode(pb::SESSION_MODE_CAMERA);
+    else throw std::invalid_argument("session.mode must be \"ar\" or \"camera\", got \"" + value.s() + "\"");
   } else if (head == "session") {
     (*patch.mutable_session_params())[rest] = std::move(value);
   } else {

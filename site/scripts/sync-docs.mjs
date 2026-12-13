@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, copyFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DESCRIPTIONS } from "./descriptions.mjs";
+import { DESCRIPTIONS, HOME, NAV_LABELS } from "./descriptions.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../..");
@@ -16,7 +16,7 @@ const docs = join(repo, "docs");
 const out = resolve(here, "../src/content/docs");
 const images = resolve(here, "../public/images");
 
-const SECTIONS = ["start", "python", "web", "cpp", "protocol", "phone", "dev", "agents", "design"];
+const SECTIONS = ["start", "guides", "python", "web", "cpp", "protocol", "phone", "dev", "agents", "design"];
 const GENERATED = new Set(["python/07-cli.md", "python/08-api.md", "protocol/messages.md"]);
 const SKIP = new Set(["README.md"]);
 
@@ -48,6 +48,78 @@ function descriptionLine(slug, locale) {
   return text ? `description: ${JSON.stringify(text)}` : null;
 }
 
+// Structured data (schema.org JSON-LD) for search engines, written into each page's frontmatter
+// as a <script type="application/ld+json"> head entry. Only facts that are on the page go in:
+// no ratings, no review counts.
+const SITE = "https://imuninn.projects.weijinqi.com";
+const SECTION_LABELS = {
+  start: ["开始", "Get started"], guides: ["指南", "Guides"], python: ["Python 包", "Python package"],
+  web: ["Web 查看器", "Web viewer"], cpp: ["C++ 库", "C++ library"], protocol: ["协议", "Protocol"],
+  phone: ["手机端", "Phone apps"], agents: ["Agent", "Agents"],
+};
+/** YAML frontmatter lines for one JSON-LD block. "<" is escaped so the JSON can never close the script tag. */
+function jsonLdHead(graph) {
+  const json = JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c");
+  return `head:\n  - tag: script\n    attrs:\n      type: application/ld+json\n    content: ${JSON.stringify(json)}`;
+}
+/** Markdown inline syntax -> plain text, for structured-data strings. */
+const plain = (s) => s.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "").trim();
+/** JSON-LD for a docs page: the article, its breadcrumb, and an FAQ when the page has "**Question?** answer" lines. */
+function pageJsonLd(slug, locale, title, text) {
+  const d = DESCRIPTIONS[slug];
+  if (!d) return null;   // unlisted (private) pages get no structured data
+  const en = locale === "en/";
+  const url = `${SITE}/${locale}${slug}/`;
+  const home = `${SITE}/${locale}`;
+  const section = SECTION_LABELS[slug.split("/")[0]];
+  const crumbs = [{ name: "iMuninn", item: home }];
+  if (section) crumbs.push({ name: section[en ? 1 : 0] });
+  crumbs.push({ name: title, item: url });
+  const graph = [
+    {
+      "@type": "TechArticle", headline: title, description: en ? d.en : d.zh, url, inLanguage: en ? "en" : "zh-CN",
+      isPartOf: { "@type": "WebSite", name: "iMuninn", url: home },
+      about: { "@type": "SoftwareApplication", name: "iMuninn", url: SITE + "/" },
+    },
+    {
+      "@type": "BreadcrumbList",
+      itemListElement: crumbs.map((c, i) => ({ "@type": "ListItem", position: i + 1, name: c.name, ...(c.item ? { item: c.item } : {}) })),
+    },
+  ];
+  const faq = [...text.matchAll(/^\*\*(.+?[?？])\*\*\s*(.+)$/gm)];
+  if (faq.length) {
+    graph.push({
+      "@type": "FAQPage",
+      mainEntity: faq.map((m) => ({ "@type": "Question", name: plain(m[1]), acceptedAnswer: { "@type": "Answer", text: plain(m[2]) } })),
+    });
+  }
+  return jsonLdHead(graph);
+}
+/** JSON-LD for the landing page: the app itself, its source code and the site. */
+function homeJsonLd(locale) {
+  const en = locale === "en/";
+  const h = en ? HOME.en : HOME.zh;
+  return jsonLdHead([
+    {
+      "@type": "SoftwareApplication", name: "iMuninn", description: h.description, url: `${SITE}/${locale}`,
+      applicationCategory: "DeveloperApplication", operatingSystem: "iOS, Android",
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      downloadUrl: "https://apps.apple.com/app/id6832343388",
+      installUrl: "https://apps.apple.com/app/id6832343388",
+      isAccessibleForFree: true,
+      license: "https://github.com/Bardreamaster/imuninn/blob/main/LICENSE-MIT",
+      image: `${SITE}/og.jpg`,
+      sameAs: ["https://github.com/Bardreamaster/imuninn", "https://pypi.org/project/imuninn/", "https://apps.apple.com/app/id6832343388"],
+    },
+    {
+      "@type": "SoftwareSourceCode", name: "imuninn", codeRepository: "https://github.com/Bardreamaster/imuninn",
+      programmingLanguage: ["Python", "C++", "TypeScript", "Swift", "Kotlin"],
+      license: "https://github.com/Bardreamaster/imuninn/blob/main/LICENSE-APACHE",
+    },
+    { "@type": "WebSite", name: "iMuninn", url: `${SITE}/${locale}`, inLanguage: en ? "en" : "zh-CN" },
+  ]);
+}
+
 const emitted = new Set();   // site paths that exist in this build (filled in the first pass)
 
 function convert(rel, text, locale) {
@@ -66,7 +138,12 @@ function convert(rel, text, locale) {
   text = text.replace(/\]\(([^)\s]+\.(png|jpg|jpeg|svg))\)/g, (all, p) => `](/images/${basename(p)})`);
   const order = (basename(rel).match(/^(\d+)-/) || [])[1];
   const slug = rel === "protocol/README.md" ? "protocol" : slugOf(rel.replace(/^en\//, ""));
-  const fm = ["---", `title: "${title.replace(/"/g, '\\"')}"`, descriptionLine(slug, locale), order ? `sidebar:\n  order: ${Number(order)}` : null, "---", ""]
+  const nav = NAV_LABELS[slug];
+  const label = nav && (locale === "en/" ? nav.en : nav.zh);
+  const sidebar = order || label
+    ? ["sidebar:", order ? `  order: ${Number(order)}` : null, label ? `  label: ${JSON.stringify(label)}` : null].filter(Boolean).join("\n")
+    : null;
+  const fm = ["---", `title: "${title.replace(/"/g, '\\"')}"`, descriptionLine(slug, locale), pageJsonLd(slug, locale, title, text), sidebar, "---", ""]
     .filter(Boolean).join("\n");
   return fm + "\n" + text;
 }
@@ -131,13 +208,14 @@ if (existsSync(specEn)) {
 const proto = readFileSync(join(repo, "protocol/imuninn.proto"), "utf8");
 for (const locale of ["", "en/"]) {
   mkdirSync(join(out, locale, "protocol"), { recursive: true });
-  writeFileSync(join(out, locale, "protocol/proto.md"), `---\ntitle: "imuninn.proto"\n${descriptionLine("protocol/proto", locale)}\n---\n\n\`\`\`proto\n${proto}\n\`\`\`\n`);
+  writeFileSync(join(out, locale, "protocol/proto.md"), `---\ntitle: "imuninn.proto"\n${descriptionLine("protocol/proto", locale)}\n${pageJsonLd("protocol/proto", locale, "imuninn.proto", "")}\n---\n\n\`\`\`proto\n${proto}\n\`\`\`\n`);
 }
 
 // landing pages
 const zhHome = `---
-title: 把 iPhone 变成机器人传感器
-description: 把 iPhone 变成机器人用的网络传感器：相机、IMU、ARKit 位姿、LiDAR 深度。
+title: ${JSON.stringify(HOME.zh.title)}
+description: ${JSON.stringify(HOME.zh.description)}
+${homeJsonLd("")}
 template: splash
 hero:
   title: iMuninn
@@ -169,8 +247,9 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 </CardGrid>
 `;
 const enHome = zhHome
-  .replace("title: 把 iPhone 变成机器人传感器", "title: Turn an iPhone into a robot sensor")
-  .replace("description: 把 iPhone 变成机器人用的网络传感器：相机、IMU、ARKit 位姿、LiDAR 深度。", "description: Turn an iPhone into a network sensor for robots - camera, IMU, ARKit pose, LiDAR depth.")
+  .replace(`title: ${JSON.stringify(HOME.zh.title)}`, `title: ${JSON.stringify(HOME.en.title)}`)
+  .replace(`description: ${JSON.stringify(HOME.zh.description)}`, `description: ${JSON.stringify(HOME.en.description)}`)
+  .replace(homeJsonLd(""), homeJsonLd("en/"))
   .replace("tagline: 把 iPhone 变成机器人用的网络传感器 —— 相机、IMU、ARKit 位姿、LiDAR 深度，Protobuf 协议，Python / Web / C++ 接收。", "tagline: Turn an iPhone into a network sensor for robots - camera, IMU, ARKit pose, LiDAR depth, a Protobuf protocol, received from Python, a browser or C++.")
   .replace("text: 开始使用\n      link: /start/overview/", "text: Get started\n      link: /en/start/overview/")
   .replace("link: /python/install/", "link: /en/python/install/")
@@ -182,9 +261,29 @@ const enHome = zhHome
   .replace('<Card title="一套协议" icon="document">Protobuf 定义所有消息，手机是服务端，PC 用 Python、C++ 或浏览器接入。</Card>', '<Card title="One protocol" icon="document">Protobuf defines every message; the phone is the server, receive from Python, C++ or a browser.</Card>')
   .replace('<Card title="可录可放" icon="open-book">原样录成 MCAP，回放到 Rerun；数据集格式就是协议本身。</Card>', '<Card title="Record and replay" icon="open-book">Recorded as-is to MCAP, replayed in Rerun; the dataset format is the protocol itself.</Card>')
   .replace('<Card title="远程配置" icon="setting">参数自描述；PC、手机界面、YAML 预设、MCP 工具改的是同一份配置。</Card>', '<Card title="Remote configuration" icon="setting">Self-describing parameters; the PC, the phone UI, YAML profiles and MCP tools edit one configuration.</Card>');
-writeFileSync(join(out, "index.mdx"), zhHome);
+// "What people use it for": links to the guide pages, only when that section exists in this build.
+const guide = (slug) => emitted.has(`/guides/${slug}/`);
+const useCases = (en) => {
+  const p = en ? "/en" : "";
+  const cards = [
+    ["iphone-lidar-python", "iPhone LiDAR 深度传到 Python", "Stream iPhone LiDAR depth to Python", "256×192 深度图、置信度和内参，NumPy 数组。", "256×192 depth, confidence and intrinsics as NumPy arrays."],
+    ["phone-imu-camera", "手机当 IMU 和相机", "A phone as IMU and camera", "100 到 400 Hz 的 IMU 和 H.264 视频，镜头和曝光可远程控制。", "IMU at 100 to 400 Hz and H.264 video, with remote lens and exposure control."],
+    ["arkit-pose-teleop", "用手机做遥操作", "Phone teleoperation", "ARKit / ARCore 6DoF 位姿，60 Hz，作为机械臂的控制输入。", "ARKit / ARCore 6-DoF pose at 60 Hz as a robot-arm controller."],
+    ["dataset-mcap", "采集视觉惯性数据集", "Record a visual-inertial dataset", "视频、IMU、位姿、深度录成一个 MCAP 文件。", "Video, IMU, pose and depth in one MCAP file."],
+    ["ros2", "在 ROS 2 里使用", "Use it in ROS 2", "imuninn_ros 包：话题、TF 和参数，C++ 与 Python 节点。", "The imuninn_ros package: topics, TF and parameters, C++ and Python nodes."],
+  ].filter((c) => guide(c[0]));
+  if (!cards.length) return "";
+  const compare = emitted.has("/start/alternatives/")
+    ? (en ? `\nComparing options? See [how iMuninn compares with Record3D, ROS 2 sensor apps and sensor loggers](${p}/start/alternatives/).\n`
+          : `\n在比较方案？见 [iMuninn 与 Record3D、ROS 2 传感器 App、传感器记录类 App 的对比](${p}/start/alternatives/)。\n`)
+    : "";
+  return `\n## ${en ? "What people use it for" : "常见用途"}\n\n<CardGrid>\n`
+    + cards.map((c) => `  <LinkCard title="${en ? c[2] : c[1]}" description="${en ? c[4] : c[3]}" href="${p}/guides/${c[0]}/" />`).join("\n")
+    + `\n</CardGrid>\n${compare}`;
+};
+writeFileSync(join(out, "index.mdx"), zhHome + useCases(false));
 mkdirSync(join(out, "en"), { recursive: true });
-writeFileSync(join(out, "en/index.mdx"), enHome);
+writeFileSync(join(out, "en/index.mdx"), enHome + useCases(true));
 
 // 404: Starlight builds only one dist/404.html (root locale), and Cloudflare Pages serves it for
 // every missing path, /en/ included, so the page carries both languages.
@@ -216,7 +315,6 @@ Try the search at the top, or start from the [overview](/en/start/overview/).
 
 // llms.txt (https://llmstxt.org) and llms-full.txt for AI crawlers and agents. Only pages that
 // have a description and exist in this build are listed, so private sections never leak in.
-const SITE = "https://imuninn.projects.weijinqi.com";
 const pageFile = (slug, locale) => join(out, locale, `${slug}.md`);
 const listed = Object.keys(DESCRIPTIONS).filter((slug) => existsSync(pageFile(slug, "")));
 const urlOf = (slug, locale) => `${SITE}/${locale}${slug}/`;
@@ -227,7 +325,7 @@ const titleOf = (slug, locale) => {
 const llms = [
   "# iMuninn",
   "",
-  "> iMuninn turns an iPhone into a network sensor for robots: H.264 camera, IMU, ARKit 6-DoF pose with per-frame intrinsics, and LiDAR depth, streamed over Wi-Fi or USB with a Protobuf protocol. The phone is the server; receivers are a Python package (`pip install imuninn`), a web viewer and a C++ library. Open source (MIT / Apache-2.0).",
+  "> iMuninn turns an iPhone or Android phone into a network sensor for robots: H.264 camera, IMU, ARKit / ARCore 6-DoF pose with per-frame intrinsics, LiDAR and front TrueDepth depth (ARCore depth on Android), GPS, barometer and microphone audio, streamed over Wi-Fi or USB with a Protobuf protocol. The phone is the server; receivers are a Python package (`pip install imuninn`), a web viewer and a C++ library. Free and open source (MIT / Apache-2.0). Typical uses: streaming iPhone LiDAR depth to Python, using a phone as an IMU or camera for a robot, phone teleoperation with ARKit pose, and recording visual-inertial datasets to MCAP.",
   "",
   `Source: https://github.com/Bardreamaster/imuninn. Python package: https://pypi.org/project/imuninn/. Web viewer: https://imuninn-webviewer.projects.weijinqi.com. Full text of these docs: ${SITE}/llms-full.txt`,
   "",

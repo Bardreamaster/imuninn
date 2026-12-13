@@ -12,7 +12,7 @@ There are two levels:
 
 | level | where | changes when |
 | --- | --- | --- |
-| protocol version (an integer, now 7, written v7 in the docs) | the `VERSION` file; `Header.protocol_version` in every message, plus `Hello`, `Welcome` and `DeviceInfo` | a compatible change: plus 1 each time |
+| protocol version (an integer, now 9, written v9 in the docs) | the `VERSION` file; `Header.protocol_version` in every message, plus `Hello`, `Welcome` and `DeviceInfo` | a compatible change: plus 1 each time |
 | package name (`imuninn.v1`) | `package` in `imuninn.proto` | an incompatible change: becomes `imuninn.v2` |
 
 Rules:
@@ -32,13 +32,15 @@ What each version added (the values of N):
 | v5 | `Hello.data_transport`, data streams over WebSocket (browsers) |
 | v6 | `audio` stream (`AudioChunk`) |
 | v7 | frame-convention metadata: `DeviceInfo.frame_convention` / `ar_capture_device_type`, `camera` / `mirrored` on `VideoFrame` / `DepthFrame` |
+| v8 | remote parity with the phone screen: `SessionState` (sent after `Welcome`, as the answer to every `SessionControl`, broadcast on change, and in `DeviceHealth.session`); `DeviceHealth.camera` (`CameraState`: focus, lens position, ISO, exposure, white balance, exposure bias, zoom, torch, HDR, low-light boost, stabilization as read back from the device); phone-stored profiles (`ListProfiles` / `SaveProfile` / `ApplyProfile` / `DeleteProfile`); phone recordings (`ListRecordings`, chunked `ReadRecording`) |
+| v9 | `gps` stream (`LocationSample`), `baro` stream (`BarometerSample`); TrueDepth depth with the front lens in camera mode reuses `DepthFrame` (`camera = "front"`, iPhone only) |
 
 ## Channels
 
 | channel | transport | messages | loss policy |
 | --- | --- | --- | --- |
 | control | WebSocket | `ControlMessage` | reliable |
-| IMU / pose / health | UDP (phone → each client's port), one `DataMessage` per datagram | `ImuSample`, `PoseSample`, `DeviceHealth` | may drop |
+| IMU / pose / health / GPS / barometer | UDP (phone → each client's port), one `DataMessage` per datagram | `ImuSample`, `PoseSample`, `DeviceHealth`, `LocationSample` (v9), `BarometerSample` (v9) | may drop |
 | video | TCP | `VideoFrame` (H.264 Annex-B) | sender keeps only the newest frame |
 | depth | TCP | `DepthFrame` (uint16 mm + LZ4; zstd reserved) | never drops |
 | audio | TCP (v6) | `AudioChunk` (PCM s16 / f32, mono; timestamp = first frame) | never drops |
@@ -54,6 +56,9 @@ Framing on TCP: `uint32 little-endian length` + `DataMessage` bytes. On UDP each
    Browsers have no raw TCP / UDP: with `Hello.data_transport = TRANSPORT_WEBSOCKET` the client opens a second WebSocket to the control port, sends binary `"IMDATA01"` + the 4-byte LE `client_id` as its first frame, and then receives every subscribed stream as binary `DataMessage` frames on that connection.
 4. `Subscribe` picks streams; `SessionControl START` starts capture. Several PCs can connect at once, each with its own subscriptions.
 5. Configuration changes use `SetConfig` (partial update + `base_config_version`) → `ConfigResult` → `ConfigChanged` broadcast to every client. Only the client holding the lease (`Lease`) may change the configuration at a time.
+6. Session state (v8): right after `Welcome` the phone sends a `SessionState` (session / preview running, mode, tracking, recording file and size, last error, lease holder, connected clients), and broadcasts a new one whenever anything except the counters changes (checked 5 times a second). `SessionControl` is answered with the resulting `SessionState` (same `request_id`) or an `Error`: 409 while another client holds the lease (a free lease is not taken), 500 when the recording file cannot be created. `DeviceHealth.session` carries the current state, counters included.
+7. Profiles stored on the phone (v8), the same list as the app's: `ListProfiles` → `ProfileList`; `SaveProfile` (current config under a name) and `DeleteProfile` → `ProfileList`; `ApplyProfile` → `ConfigResult` plus the usual `ConfigChanged` broadcast. Saving, applying and deleting take the lease like `SetConfig` (409 otherwise). Names are plain names (no `/`, not starting with `.`; 400 otherwise); an unknown name is 404.
+8. Phone recordings (v8): `ListRecordings` → `RecordingList` (name, size, modification time, `active` while being written, newest first). Download is pull-based on the control channel: `ReadRecording {name, offset, length}` → `RecordingChunk {data, total_bytes, eof}`; `length` 0 means 256 KiB, the phone caps a chunk at 1 MiB. Only names listed by `ListRecordings` are served (404 otherwise, so no paths); the file being recorded is refused with 409. Recordings cannot be deleted remotely, as on the phone.
 
 ## Coordinate frames
 

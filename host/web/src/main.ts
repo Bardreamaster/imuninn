@@ -1,7 +1,8 @@
 import "../../../docs/design/tokens.css";
 import { decodeDepth, depthRangeMm, depthToImage } from "./depth";
 import { LiveSource, type Welcome } from "./live";
-import { LeaseError, patchFor, PhoneSource, STATUS, valueOf, type ConfigResult, type DeviceConfig, type PhoneWelcome, type Scalar } from "./phone";
+import { LeaseError, patchFor, PhoneSource, STATUS, valueOf, type ConfigResult, type DeviceConfig, type PhoneWelcome, type Scalar, type SessionState } from "./phone";
+import type { CameraState } from "./proto";
 import { ParamPanel } from "./params";
 import { BUILTIN, dumpProfile, fromConfig, parseProfile, toPatch } from "./profiles";
 import { McapRecorder } from "./recorder";
@@ -10,7 +11,7 @@ import { RollingPlot } from "./plots";
 import { Pose3D } from "./pose3d";
 import { OrientationTracker, type OrientMode } from "./orientation";
 import { applyLang, currentLang, t } from "./i18n";
-import { BATTERY, THERMAL, TRACKING, type Body, type Header } from "./proto";
+import { BATTERY, THERMAL, TRACKING, type BarometerSample, type Body, type Header, type LocationSample } from "./proto";
 import { H264Canvas, webCodecsAvailable } from "./video";
 import { AudioPlayer, chunkSamples, levelDbfs } from "./audio";
 
@@ -108,6 +109,11 @@ function renderStats(): void {
 // ---------------------------------------------------------------- sample dispatch
 let lastPoseText = "";
 let healthText = "";
+let liveFrontDepth = false;
+let liveLens = "wide";
+let lastLocation: LocationSample | null = null;
+let lastBaro: BarometerSample | null = null;
+let locationShown = "";
 let depthPending: ImageData | null = null;
 
 function handle(b: Body): void {
@@ -159,6 +165,14 @@ function handle(b: Body): void {
         `${t("audio_level")} ${db.toFixed(1)} dBFS${player.underruns ? ` · ${t("audio_underruns")} ${player.underruns}` : ""}`;
       break;
     }
+    case "location":
+      stat(b.msg.header.stream_id).observe(b.msg.header);
+      lastLocation = b.msg;
+      break;
+    case "barometer":
+      stat(b.msg.header.stream_id).observe(b.msg.header);
+      lastBaro = b.msg;
+      break;
     case "health": {
       const m = b.msg;
       stat(m.header.stream_id).observe(m.header);
@@ -170,6 +184,7 @@ function handle(b: Body): void {
         row(t("phone_rates"), `pose ${m.pose_hz.toFixed(0)} Hz · imu ${m.imu_hz.toFixed(0)} Hz · video ${m.video_fps.toFixed(0)} fps · depth ${m.depth_hz.toFixed(0)} Hz · audio ${(m.audio_hz ?? 0).toFixed(0)} Hz`) +
         row(t("video_rate"), `${(m.video_kbps / 1000).toFixed(2)} Mbit/s · encoder dropped ${m.encoder_dropped}`) +
         row(t("uptime"), `${(m.uptime_s / 60).toFixed(1)} min`);
+      renderCameraState(m.camera);
       break;
     }
     case "gap":
@@ -207,6 +222,7 @@ function frame(): void {
   $("audio-info").textContent = audioInfo;
   $("pose-text").textContent = lastPoseText;
   $("health").innerHTML = healthText;
+  renderLocation();
   renderStats();
   renderCaptureButton();
   renderRecInfo();
@@ -214,7 +230,34 @@ function frame(): void {
 }
 requestAnimationFrame(frame);
 
+/** GPS / barometer readout (v9). Numbers only: no map tiles, the page works offline. */
+function renderLocation(): void {
+  const row = (k: string, v: string) => `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+  let html = "";
+  const l = lastLocation;
+  if (l) {
+    const pm = (v?: number) => (v != null && v >= 0 ? ` ± ${v.toFixed(1)}` : "");
+    const lat = l.latitude_deg.toFixed(7), lon = l.longitude_deg.toFixed(7);
+    html += row(t("loc_position"), `${lat}, ${lon} · <a href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}" target="_blank" rel="noopener">${t("loc_map")}</a>`);
+    html += row(t("loc_accuracy"), l.horizontal_accuracy_m >= 0 ? `${l.horizontal_accuracy_m.toFixed(1)} m` : "—");
+    html += row(t("loc_altitude"), l.altitude_m != null ? `${l.altitude_m.toFixed(1)}${pm(l.vertical_accuracy_m)} m` :
+      l.ellipsoidal_altitude_m != null ? `${l.ellipsoidal_altitude_m.toFixed(1)}${pm(l.vertical_accuracy_m)} m (WGS 84)` : "—");
+    html += row(t("loc_speed"), l.speed_mps != null ? `${l.speed_mps.toFixed(2)}${pm(l.speed_accuracy_mps)} m/s` : "—");
+    html += row(t("loc_course"), l.course_deg != null ? `${l.course_deg.toFixed(0)}°` : "—");
+    if (l.utc_time_ns) html += row(t("loc_time"), new Date(l.utc_time_ns / 1e6).toISOString().replace("T", " ").slice(0, 19) + " UTC");
+  }
+  if (lastBaro) {
+    html += row(t("baro_pressure"), `${(lastBaro.pressure_pa / 100).toFixed(2)} hPa`);
+    html += row(t("baro_rel_alt"), `${lastBaro.relative_altitude_m >= 0 ? "+" : ""}${lastBaro.relative_altitude_m.toFixed(2)} m`);
+  }
+  if (html === locationShown) return;   // a link lives in here: do not rebuild it on every frame
+  locationShown = html;
+  $("location").innerHTML = html;
+  $("location-empty").style.display = html ? "none" : "";
+}
+
 function resetViews(): void {
+  lastLocation = null; lastBaro = null;
   for (const s of Object.values(stats)) s.reset();
   traj.clear(); video.reset(); player.reset(); lastPoseText = ""; healthText = ""; depthPending = null; audioInfo = "";
   depthCtx.clearRect(0, 0, depthCanvas.width, depthCanvas.height);
@@ -246,6 +289,7 @@ function onLiveClosed(): void {
   setPhoneControls(false);
   panel.clear(); $("params-empty").hidden = false;
   phoneRecording = false; renderRecButtons(); renderLease(); renderClock(); renderDeviceInfo();
+  renderSession(null); renderCameraState(null); renderAdvancedAvailability(); lastSessionError = "";
   if (recorder) void stopMcapRecording();
 }
 function onLiveReady(name: string, streams: string[], subscribed: Set<string>, isLive: boolean, hasLidar: boolean, depthOn: boolean,
@@ -264,9 +308,9 @@ function onLiveReady(name: string, streams: string[], subscribed: Set<string>, i
   $("btn-connect").textContent = t("disconnect");
   renderStreamToggles(streams, subscribed, subscribe);
 }
-/** Depth exists only in AR mode on LiDAR phones. */
+/** Depth: AR mode on LiDAR phones, or camera mode with the front lens on an iPhone (TrueDepth, v9). */
 function updateDepthToggle(isLive = activeOpen()): void {
-  const ok = isLive && liveHasLidar && sessionMode === "ar";
+  const ok = isLive && (sessionMode === "ar" ? liveHasLidar : liveFrontDepth && liveLens === "front");
   $<HTMLInputElement>("depth-enable").disabled = !ok;
   $("depth-label").title = sessionMode === "camera" ? t("depth_ar_only") : "";
   $("depth-label").style.opacity = ok ? "1" : ".5";
@@ -276,6 +320,7 @@ function applyModeFromConfig(cfg: any): void {
   const m = cfg.mode === 2 || cfg.mode === "SESSION_MODE_CAMERA" ? "camera" : "ar";
   sessionMode = m;
   $<HTMLSelectElement>("mode").value = m;
+  liveLens = (cfg.streams ?? []).find((s: any) => s.stream_id === "rgb")?.params?.lens?.s ?? "wide";
   // The quick switches follow the phone too (another client or the phone's own UI may flip them).
   const enabled = (id: string) => !!(cfg.streams ?? []).find((s: any) => s.stream_id === id && s.enabled);
   if (phone.open) {
@@ -356,7 +401,47 @@ async function applyProfileText(text: string, name: string): Promise<void> {
   const r = await applyPatch(patch, `profile ${name}`);
   if (r) log(`${t("profile_applied")}: ${name} · config v${r.config_version}`);
 }
+// Profiles stored on the phone (protocol v8): Advanced section.
+const phoneProfileSel = $<HTMLSelectElement>("phone-profile");
+function renderPhoneProfiles(names: string[]): void {
+  const keep = phoneProfileSel.value;
+  phoneProfileSel.innerHTML = "";
+  for (const n of names) { const o = document.createElement("option"); o.value = n; o.textContent = n; phoneProfileSel.append(o); }
+  if (names.includes(keep)) phoneProfileSel.value = keep;
+  const empty = !names.length || !phone.open;
+  $<HTMLButtonElement>("btn-phone-profile-apply").disabled = empty;
+  $<HTMLButtonElement>("btn-profile-delete").disabled = empty;
+  phoneProfileSel.disabled = empty;
+}
+async function loadPhoneProfiles(): Promise<void> {
+  if (!advancedReady()) { renderPhoneProfiles([]); return; }
+  try { renderPhoneProfiles(await phone.phoneProfiles()); } catch (err) { log(`phone profiles: ${err}`); }
+}
+function phoneErr(what: string, err: unknown): void {
+  log(err instanceof LeaseError ? `${t("lease_blocked")}: ${err.message}` : `${what}: ${err instanceof Error ? err.message : err}`);
+}
 $("btn-profile-apply").onclick = () => void applyProfileText(BUILTIN[profileSel.value], profileSel.value);
+$("btn-phone-profile-apply").onclick = async () => {
+  const name = phoneProfileSel.value;
+  if (!name) return;
+  try {
+    const r = await phone.applyPhoneProfile(name);
+    for (const f of r.fields) log(`${f.key} ${STATUS[f.status] ?? f.status}${f.reason ? ` (${f.reason})` : ""}`);
+    log(`${t("profile_applied")}: ${name} · config v${r.config_version}${r.session_restarted ? ` · ${t("session_restarted")}` : ""}`);
+  } catch (err) { phoneErr(`apply ${name}`, err); }
+};
+$("btn-profile-phone-save").onclick = async () => {
+  const name = prompt(t("profile_phone_name"), `${(phone.device?.device_name || "pc").replace(/[^\w.-]+/g, "_")}`)?.trim();
+  if (!name) return;
+  try { renderPhoneProfiles(await phone.savePhoneProfile(name)); phoneProfileSel.value = name; log(`${t("profile_phone_save")}: ${name}`); }
+  catch (err) { phoneErr(`save ${name}`, err); }
+};
+$("btn-profile-delete").onclick = async () => {
+  const name = phoneProfileSel.value;
+  if (!name || !confirm(`${t("profile_phone_delete")}: ${name}?`)) return;
+  try { renderPhoneProfiles(await phone.deletePhoneProfile(name)); log(`${t("profile_deleted")}: ${name}`); }
+  catch (err) { phoneErr(`delete ${name}`, err); }
+};
 $<HTMLInputElement>("profile-file").onchange = async (e) => {
   const input = e.target as HTMLInputElement;
   const f = input.files?.[0];
@@ -409,12 +494,119 @@ function renderRecInfo(): void {
   $("rec-info").textContent = recorder
     ? `${recorder.seconds.toFixed(0)} s · ${recorder.count.toLocaleString()} ${t("rec_messages")} · ${(recorder.bytes / 1e6).toFixed(1)} MB` : "";
 }
-$("btn-phone-rec").onclick = () => {
-  if (phoneRecording) phone.stopRecording(); else phone.startRecording();
-  phoneRecording = !phoneRecording;
-  log(phoneRecording ? "phone recording: start" : "phone recording: stop");
+$("btn-phone-rec").onclick = async () => {
+  const want = !phoneRecording;
+  try {
+    const st = want ? await phone.startRecording() : await phone.stopRecording();
+    phoneRecording = st ? st.recording : want;   // v8 answers with the phone's state
+    log(phoneRecording ? `phone recording: start${st?.recording_file ? ` · ${st.recording_file}` : ""}` : "phone recording: stop");
+  } catch (err) { phoneErr("phone recording", err); }
   renderRecButtons();
+  if (!phoneRecording) void loadRecordings();
 };
+
+// session state (protocol v8). Device card: whether capture runs / records and any error
+// (errors are never hidden). Advanced: lease, remote control, black screen, clients and drops.
+function rowsInto(box: HTMLElement) {
+  return (k: string, v: string, cls = "") => {
+    const r = document.createElement("div"); r.className = "row";
+    const a = document.createElement("span"); a.className = "k"; a.textContent = k;
+    const b = document.createElement("span"); b.className = `v ${cls}`; b.textContent = v;
+    r.append(a, b); box.append(r);
+  };
+}
+function renderSession(st: SessionState | null): void {
+  const box = $("session"), adv = $("session-detail");
+  box.innerHTML = ""; adv.innerHTML = "";
+  if (!st) return;
+  const row = rowsInto(box);
+  row(t("sess_session"), `${st.session_running ? t("sess_running") : st.previewing ? t("sess_preview") : t("sess_stopped")} · ${st.mode}`,
+    st.session_running ? "ok" : "");
+  if (st.recording) row(t("sess_recording"), `${st.recording_file} · ${(st.recording_bytes / 1e6).toFixed(1)} MB`);
+  if (st.last_error) row(t("sess_error"), st.last_error, "warn");
+  if (st.server_error) row(t("sess_server_error"), st.server_error, "warn");
+  const more = rowsInto(adv);
+  more(t("sess_lease"), `${st.writer || t("lease_free")}${st.remote_controlled ? ` · ${t("sess_remote")}` : ""}`);
+  if (st.black_screen) more(t("sess_black"), "✓");
+  if (!st.recording && st.recording_file) more(t("sess_recording"), `${t("sess_rec_off")} · ${st.recording_file}`);
+  more(t("sess_clients"), String(st.clients.length));
+  for (const c of st.clients) {
+    const drops = c.udp_dropped + c.tcp_dropped;
+    more(`#${c.id} ${c.name}${c.writer ? " ✎" : ""}`, `${c.host} · ${t("n_streams").replace("{n}", String(c.subscribed.length))}${drops ? ` · ${t("dropped")} udp ${c.udp_dropped} / tcp ${c.tcp_dropped}` : ""}`, drops ? "warn" : "");
+  }
+}
+// Actual camera state from DeviceHealth.camera (Advanced).
+function renderCameraState(c: CameraState | null | undefined): void {
+  const box = $("camera-state");
+  box.innerHTML = "";
+  const row = rowsInto(box);
+  if (!c) { if (phone.open) row(t("adv_camera"), t("cam_none")); return; }
+  row(t("cam_focus"), `${c.focus_mode}${c.adjusting_focus ? " …" : ""} · lens ${c.lens_position.toFixed(2)}`);
+  row(t("cam_exposure"), `${c.exposure_mode} · ISO ${c.iso.toFixed(0)} · ${c.exposure_ms.toFixed(2)} ms${c.exposure_bias ? ` · ${c.exposure_bias > 0 ? "+" : ""}${c.exposure_bias.toFixed(1)} EV` : ""}`);
+  row(t("cam_wb"), `${c.wb_mode}${c.wb_temperature_k > 0 ? ` · ${c.wb_temperature_k.toFixed(0)} K · tint ${c.wb_tint.toFixed(0)}` : ""}`);
+  const other = [`zoom ${(c.zoom || 1).toFixed(2)}×`, c.torch ? "torch" : "", c.hdr ? "HDR" : "", c.low_light_boost ? "low-light" : "",
+    c.stabilization ? `stab ${c.stabilization}` : ""].filter(Boolean).join(" · ");
+  row(t("cam_other"), other);
+}
+// Advanced section: collapsed by default, open state remembered per browser.
+const advanced = $<HTMLDetailsElement>("card-advanced");
+try { advanced.open = localStorage.getItem("imuninn.advanced") === "1"; } catch { /* storage blocked */ }
+advanced.addEventListener("toggle", () => {
+  try { localStorage.setItem("imuninn.advanced", advanced.open ? "1" : "0"); } catch { /* storage blocked */ }
+  if (advanced.open) { void loadPhoneProfiles(); void loadRecordings(); }
+});
+function advancedReady(): boolean { return phone.open && phone.phoneProtocol >= 8; }
+function renderAdvancedAvailability(): void {
+  const ok = advancedReady();
+  $("adv-v8").hidden = ok || !phone.open;
+  for (const id of ["btn-profile-phone-save", "btn-recordings"]) $<HTMLButtonElement>(id).disabled = !ok;
+  if (!ok) { renderPhoneProfiles([]); $("recordings").innerHTML = ""; }
+}
+let lastSessionError = "";
+let lastSessionRecording: boolean | null = null;
+phone.onSessionState = (st) => {
+  if (st.recording !== phoneRecording) { phoneRecording = st.recording; renderRecButtons(); }
+  if (lastSessionRecording === true && !st.recording) void loadRecordings();   // a recording just finished
+  lastSessionRecording = st.recording;
+  renderedRunning = null;
+  // Errors always reach the log too, whatever is collapsed.
+  const err = [st.last_error, st.server_error].filter(Boolean).join(" · ");
+  if (err && err !== lastSessionError) log(`${t("sess_error")}: ${err}`);
+  lastSessionError = err;
+  renderSession(st); renderLease(); renderCaptureButton();
+};
+
+// recordings on the phone (protocol v8): list + chunked download
+async function loadRecordings(): Promise<void> {
+  if (!advancedReady()) return;
+  const box = $("recordings");
+  let files;
+  try { files = await phone.listRecordings(); } catch (err) { log(`recordings: ${err}`); return; }
+  box.innerHTML = "";
+  if (!files.length) { const c = document.createElement("div"); c.className = "caption"; c.textContent = t("recordings_empty"); box.append(c); return; }
+  for (const f of files) {
+    const r = document.createElement("div"); r.className = "row";
+    const a = document.createElement("span"); a.className = "k num";
+    a.textContent = `${f.name} · ${(f.bytes / 1e6).toFixed(1)} MB${f.modified_unix_ms ? ` · ${new Date(f.modified_unix_ms).toLocaleString()}` : ""}`;
+    const b = document.createElement("button"); b.className = "btn ghost small";
+    b.textContent = f.active ? t("rec_active") : t("rec_download");
+    b.disabled = f.active;
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const blob = await phone.downloadRecording(f.name, (done, total) => { b.textContent = `${Math.round((100 * done) / (total || 1))}%`; });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url; link.download = f.name; document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        log(`${t("rec_downloaded")}: ${f.name}`);
+      } catch (err) { phoneErr(`download ${f.name}`, err); }
+      b.textContent = t("rec_download"); b.disabled = false;
+    };
+    r.append(a, b); box.append(r);
+  }
+}
+$("btn-recordings").onclick = () => void loadRecordings();
 async function stopMcapRecording(): Promise<void> {
   const r = recorder;
   if (!r) return;
@@ -485,12 +677,16 @@ phone.onWelcome = (w: PhoneWelcome) => {
   const depthOn = !!(w.config?.streams ?? []).find((s: any) => s.stream_id === "depth" && s.enabled);
   const ids = w.streams.map((s) => s.stream_id);
   const audioOn = ids.includes("audio") ? !!(w.config?.streams ?? []).find((s: any) => s.stream_id === "audio" && s.enabled) : null;
+  // The phone lists a depth stream when it has LiDAR or TrueDepth; only iPhones have the latter.
+  liveFrontDepth = ids.includes("depth") && (d.platform === 1 || d.platform === "PLATFORM_IOS");
   applyModeFromConfig(w.config);
   onLiveReady(`${d.device_name ?? ""} ${d.model ?? ""}${d.has_lidar ? " · LiDAR" : ""} · ${t("direct")}`, ids, new Set(ids), true, !!d.has_lidar, depthOn,
     (id, on) => phone.subscribe([id], !on), audioOn);
   setPhoneControls(true);
   panel.setEnabled(true); panel.render(w.capabilities, w.config); $("params-empty").hidden = true;
   renderLease(); renderDeviceInfo(); renderRecButtons();
+  renderAdvancedAvailability(); renderCameraState(null);
+  if (advanced.open) { void loadPhoneProfiles(); void loadRecordings(); }
   log(`welcome: ${JSON.stringify(d)} client_id=${w.client_id}`);
   // The handshake starts a time sync; show its result when it lands.
   setTimeout(renderClock, 1500);
@@ -511,7 +707,9 @@ let captureOptimisticUntil = 0;
 let renderedRunning: boolean | null = null;
 function dataFlowing(): boolean { return ["rgb", "ar_pose", "imu", "depth", "audio"].some((id) => (stats[id]?.hz ?? 0) > 0); }
 function renderCaptureButton(): void {
-  const running = dataFlowing() || performance.now() < captureOptimisticUntil;
+  // v8 phones say whether the session runs; older ones (and the relay) are judged by the data flow.
+  const st = phone.open ? phone.sessionState : null;
+  const running = st ? st.session_running : dataFlowing() || performance.now() < captureOptimisticUntil;
   if (running === renderedRunning) return;
   renderedRunning = running;
   captureRunning = running;
@@ -519,10 +717,12 @@ function renderCaptureButton(): void {
   b.textContent = running ? t("stop") : t("start");
   b.className = `btn ${running ? "danger" : "primary"}`;
 }
-$("btn-start").onclick = () => {
+$("btn-start").onclick = async () => {
   const src = phone.open ? phone : live;
-  if (captureRunning) { src.stop(); captureOptimisticUntil = 0; for (const s of Object.values(stats)) s.reset(); }
-  else { src.start(); captureOptimisticUntil = performance.now() + 2000; }
+  try {
+    if (captureRunning) { await src.stop(); captureOptimisticUntil = 0; for (const s of Object.values(stats)) s.reset(); }
+    else { captureOptimisticUntil = performance.now() + 2000; await src.start(); }
+  } catch (err) { captureOptimisticUntil = 0; phoneErr("session", err); }
   renderedRunning = null;
   renderCaptureButton();
 };

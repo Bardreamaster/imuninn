@@ -58,7 +58,7 @@ class Device:
             host: Phone address (IPv4, IPv6 or hostname).
             port: Control WebSocket port (default 7420).
             name: Client name shown on the phone; defaults to this machine's hostname.
-            data_transport: ``"tcp"`` (video / depth on TCP, pose / IMU / health on UDP)
+            data_transport: ``"tcp"`` (video / depth / audio on TCP, pose / IMU / health / GPS / barometer on UDP)
                 or ``"websocket"`` (everything on one WebSocket; the browser path).
             frames: ``"unified"`` (default): ``ar_pose`` / ``imu`` samples arrive as
                 :class:`~imuninn.frames.Pose` / :class:`~imuninn.frames.Imu` in the unified
@@ -207,21 +207,74 @@ class Device:
         """Choose which streams this client receives (all are subscribed after :meth:`open`)."""
         self._call(self._client.subscribe(stream_ids, unsubscribe))
 
-    def start(self) -> None:
-        """Start the capture session on the phone (camera / ARKit / IMU)."""
-        self._call(self._client.start())
+    def start(self) -> pb.SessionState | None:
+        """Start the capture session on the phone (camera / ARKit / IMU).
 
-    def stop(self) -> None:
-        """Stop the capture session on the phone."""
-        self._call(self._client.stop())
+        Returns the phone's resulting :attr:`session_state` (protocol v8; ``None`` from older
+        phones, which do not acknowledge). Raises :class:`~imuninn.LeaseError` while another
+        client holds the write lease.
+        """
+        return self._call(self._client.start())
 
-    def start_recording(self) -> None:
-        """Start a phone-side recording (``.imuninn`` file in the app's Documents)."""
-        self._call(self._client.start_recording())
+    def stop(self) -> pb.SessionState | None:
+        """Stop the capture session on the phone; returns the resulting session state (v8)."""
+        return self._call(self._client.stop())
 
-    def stop_recording(self) -> None:
-        """Stop the phone-side recording."""
-        self._call(self._client.stop_recording())
+    def start_recording(self) -> pb.SessionState | None:
+        """Start a phone-side recording (``.imuninn`` file in the app's Documents).
+
+        Returns the resulting session state (v8), whose ``recording_file`` names the new file;
+        raises :class:`~imuninn.PhoneError` if the phone could not create it.
+        """
+        return self._call(self._client.start_recording())
+
+    def stop_recording(self) -> pb.SessionState | None:
+        """Stop the phone-side recording; returns the resulting session state (v8)."""
+        return self._call(self._client.stop_recording())
+
+    @property
+    def session_state(self) -> pb.SessionState | None:
+        """What the phone's status screen shows (protocol v8): session / preview running, mode,
+        tracking, recording file and size, last error, lease holder and the connected clients.
+
+        Updated when the phone broadcasts a change (an ``"session"`` event, see :meth:`on`) and
+        with every health report (counters). ``None`` before the first one or on older phones.
+        """
+        return self._client.session_state
+
+    def phone_profiles(self) -> list[str]:
+        """Names of the configuration profiles stored on the phone (v8)."""
+        return self._call(self._client.phone_profiles())
+
+    def save_phone_profile(self, name: str) -> list[str]:
+        """Store the current config on the phone as profile ``name`` (overwrites); returns the list."""
+        return self._call(self._client.save_phone_profile(name))
+
+    def apply_phone_profile(self, name: str) -> pb.ConfigResult:
+        """Apply a profile stored on the phone; returns the per-field result like :meth:`set_config`."""
+        return self._call(self._client.apply_phone_profile(name))
+
+    def delete_phone_profile(self, name: str) -> list[str]:
+        """Delete a profile stored on the phone; returns the remaining names."""
+        return self._call(self._client.delete_phone_profile(name))
+
+    def list_recordings(self) -> list[pb.RecordingInfo]:
+        """The phone's local recordings (name, bytes, modified_unix_ms, active), newest first (v8)."""
+        return self._call(self._client.list_recordings())
+
+    def download_recording(self, name: str, dest: str | Path | None = None,
+                           progress: Callable[[int, int], None] | None = None) -> Path:
+        """Download a phone recording to ``dest`` (default: ``./<name>``); returns the path.
+
+        ``progress(done_bytes, total_bytes)`` is called after every 256 KiB chunk. The file being
+        recorded right now is refused (:class:`~imuninn.PhoneError`, code 409); stop recording first.
+        """
+        out = Path(dest) if dest is not None else Path(name)
+        if out.is_dir():
+            out = out / name
+        asyncio.run_coroutine_threadsafe(self._client.download_recording(name, out, progress=progress),
+                                         self._loop).result()
+        return out
 
     def time_sync(self) -> int | None:
         """Re-estimate the clock offset (NTP-style, lowest RTT of 8 rounds); returns it in ns."""
@@ -229,7 +282,11 @@ class Device:
 
     @property
     def health(self) -> pb.DeviceHealth | None:
-        """Latest DeviceHealth broadcast (thermal state, battery, phone-side rates), every 5 s."""
+        """Latest DeviceHealth broadcast (thermal state, battery, phone-side rates), every 5 s.
+
+        From protocol v8 it also carries ``camera`` (the camera's actual focus / exposure / white
+        balance / zoom / torch state, unset when no camera runs) and ``session`` (the session state).
+        """
         return self._client.health
 
     @property
@@ -299,7 +356,8 @@ class Device:
 
     def on(self, stream: str, cb: Callable, frames: str | None = None) -> None:
         """Callback for a stream id ("imu", "ar_pose", "rgb"), "*" for all
-        (cb(stream, sample)), or "__event__" for connected/config/disconnected.
+        (cb(stream, sample)), or "__event__" for connected / config / lease / session /
+        disconnected ("session": :attr:`session_state` changed).
         ``frames`` overrides the device's ``frames`` mode for this callback."""
         self._callbacks.setdefault(stream, []).append((cb, check_mode(frames or self.frames_mode)))
 
@@ -309,7 +367,7 @@ class Device:
 
         Args:
             stream: A stream id (``"imu"``, ``"ar_pose"``, ``"rgb"``, ``"depth"``,
-                ``"health"``, ``"audio"``) to yield its samples, or ``None`` for ``(stream, sample)``
+                ``"health"``, ``"audio"``, ``"gps"``, ``"baro"``) to yield its samples, or ``None`` for ``(stream, sample)``
                 tuples of every stream.
             maxsize: Queue depth; when the consumer falls behind, newer samples are
                 dropped rather than blocking the client.

@@ -10,6 +10,7 @@ import { pcTimeNs } from "./phone";
 const TOPIC: Record<Body["kind"], [string, string]> = {
   imu: ["/imu", "ImuSample"], pose: ["/ar_pose", "PoseSample"], video: ["/rgb", "VideoFrame"], depth: ["/depth", "DepthFrame"],
   gap: ["/gap", "Gap"], config_changed: ["/config", "ConfigChanged"], health: ["/health", "DeviceHealth"], audio: ["/audio", "AudioChunk"],
+  location: ["/gps", "LocationSample"], barometer: ["/baro", "BarometerSample"],
 };
 
 /** FileDescriptorSet of imuninn.proto, the schema payload MCAP's "protobuf" encoding expects. */

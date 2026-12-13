@@ -29,7 +29,7 @@ dev.close()
 ## 改参数
 
 ```python
-r = dev.set("imu.rate_hz", 200)         # 返回 ConfigResult
+r = dev.set("imu.rate_hz", 50)          # 返回 ConfigResult
 for f in r.fields:
     print(f.key, f.status, f.reason)    # applied / clamped / rejected
 dev.set("rgb.exposure_mode", "locked")

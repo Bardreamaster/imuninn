@@ -13,3 +13,11 @@
 
 /* Wordmark in the header: a little taller than the default logo slot. */
 .site-title img { height: 2rem; width: auto; }
+
+/* Comparison tables (docs/start/03-alternatives.md): a table wrapped in <div class="compare"> gets its
+   second column (iMuninn) tinted with the accent colour and its strengths (bold cells) in accent text. */
+.compare table { font-size: var(--sl-text-sm); }
+.compare td:first-child { font-weight: 600; min-width: 5.5em; }
+.compare th:nth-child(2), .compare td:nth-child(2) { background: var(--sl-color-accent-low); }
+.compare th:nth-child(2) { color: var(--sl-color-accent-high); }
+.compare td:nth-child(2) strong { color: var(--sl-color-accent-high); }

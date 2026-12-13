@@ -120,6 +120,13 @@ async def test_client_end_to_end():
         await asyncio.sleep(0.05)
         assert client.config.config_version == 2
 
+        # A mode the phone does not have is refused here and never sent.
+        with pytest.raises(ValueError, match='"ar" or "camera"'):
+            await client.set("session.mode", "Camera")
+        assert len(phone.got_config) == 1
+        await client.set("session.mode", "camera")
+        assert phone.got_config[1].patch.mode == pb.SESSION_MODE_CAMERA
+
         await client.start()
         for _ in range(50):
             if len(received) >= 4:
@@ -129,4 +136,19 @@ async def test_client_end_to_end():
         assert kinds == ["imu", "imu", "imu", "video"]
         assert client.stats["imu"].count == 3 and client.stats["imu"].dropped == 2
         assert client.stats["rgb"].count == 1
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_connects_directly_when_the_environment_names_a_proxy(monkeypatch):
+    """The phone is on the local network: a proxy from the environment must not be used."""
+    for name in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")        # nothing listens there
+    monkeypatch.setenv("no_proxy", "")
+    monkeypatch.setenv("NO_PROXY", "")
+    cport, tport = _free_port(), _free_port()
+    async with FakePhone(cport, tport):
+        client = PhoneClient("127.0.0.1", cport, name="test")
+        await client.connect()
+        assert client.info is not None and client.info.model == "iPhone18,1"
         await client.close()

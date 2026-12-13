@@ -2,14 +2,61 @@
 // sync-docs.mjs writes these into each page's frontmatter. zh is used for the root locale and
 // en for /en/ (English translations and the generated English pages copied into both locales).
 // Pages missing here fall back to the site-wide description in astro.config.mjs.
+// Landing page <title> and description (zh for /, en for /en/). The title is followed by " | iMuninn".
+export const HOME = {
+  zh: {
+    title: "把 iPhone / Android 手机变成机器人传感器",
+    description: "免费开源的 App：把手机的相机、LiDAR 深度、IMU、GPS 和 ARKit / ARCore 位姿通过 Wi‑Fi 或 USB 实时传到 Python、C++ 和浏览器，录成 MCAP，在 Rerun 里查看。",
+  },
+  en: {
+    title: "Turn an iPhone or Android phone into a robot sensor",
+    description: "Free, open-source app that streams a phone's camera, LiDAR depth, IMU, GPS and ARKit / ARCore pose to Python, C++ or a browser over Wi‑Fi or USB. Record MCAP, view in Rerun.",
+  },
+};
+
+// Short sidebar labels (zh for the root locale, en for /en/) for pages whose title is written as a
+// search phrase and would wrap in the sidebar. Pages not listed use their title.
+export const NAV_LABELS = {
+  "start/alternatives": { zh: "同类工具对比", en: "Similar tools" },
+  "guides/iphone-lidar-python": { zh: "iPhone LiDAR 到 Python", en: "iPhone LiDAR to Python" },
+  "guides/phone-imu-camera": { zh: "手机当 IMU 和相机", en: "Phone as IMU and camera" },
+  "guides/arkit-pose-teleop": { zh: "手机遥操作", en: "Phone teleoperation" },
+  "guides/dataset-mcap": { zh: "采集数据集", en: "Record a dataset" },
+  "guides/ros2": { zh: "ROS 2", en: "ROS 2" },
+};
+
 export const DESCRIPTIONS = {
   "start/overview": {
-    zh: "iMuninn 把 iPhone 变成局域网上的机器人传感器：相机 H.264、IMU、ARKit 6DoF 位姿和 LiDAR 深度，通过 Protobuf 发到 Python、浏览器或 C++。",
-    en: "iMuninn turns an iPhone into a network sensor for robots: H.264 camera, IMU, ARKit 6-DoF pose and LiDAR depth over Wi-Fi or USB, received in Python, a browser or C++.",
+    zh: "iMuninn 把 iPhone 或 Android 手机变成局域网上的机器人传感器：相机 H.264、IMU、ARKit 6DoF 位姿和 LiDAR 深度，通过 Wi‑Fi 或 USB 发到 Python、浏览器或 C++。",
+    en: "iMuninn turns an iPhone or Android phone into a network sensor for robots: H.264 camera, IMU, ARKit 6-DoF pose and LiDAR depth over Wi-Fi or USB, received in Python, a browser or C++.",
   },
   "start/install-and-connect": {
     zh: "在 iPhone 上装 iMuninn App，在电脑上装接收端，通过 Wi-Fi 或 USB 线连接，第一次看到相机画面、位姿和 IMU 数据。",
     en: "Install the iMuninn app on the iPhone and a receiver on the PC, connect over Wi-Fi or a USB cable, and see the first video, pose and IMU data.",
+  },
+  "start/alternatives": {
+    zh: "iMuninn 与 Record3D、Stray Scanner、Conduit、SensorStream、Sensor Logger、ARVOS 等手机传感器 App 的如实对比：平台、实时传输、数据、电脑端接口和许可，以及各自适合的场景。",
+    en: "A fair comparison of iMuninn with Record3D, Stray Scanner, Conduit, SensorStream, Sensor Logger, ARVOS and other phone-sensor apps: platforms, live streaming, data, PC-side APIs and licences, and when to pick each.",
+  },
+  "guides/iphone-lidar-python": {
+    zh: "用 pip 安装 imuninn，通过 Wi‑Fi 或 USB 在 Python 里实时读取 iPhone LiDAR 和前置 TrueDepth 深度图（NumPy，毫米，带内参），生成点云并录成 MCAP。",
+    en: "Read iPhone LiDAR and front TrueDepth depth live in Python over Wi‑Fi or USB: pip install imuninn, get NumPy depth maps in millimetres with intrinsics, build point clouds, record RGB‑D to MCAP.",
+  },
+  "guides/phone-imu-camera": {
+    zh: "把 iPhone 或 Android 手机当作机器人的 IMU 和相机：100 到 400 Hz 的加速度计和陀螺仪、带内参的 H.264 视频、GPS 和气压计实时传到 Python，镜头、曝光和对焦可远程控制。",
+    en: "Use an iPhone or Android phone as an IMU and camera for a robot: accelerometer and gyroscope at 100 to 400 Hz, H.264 video with intrinsics, GPS and barometer streamed to Python, with remote lens, exposure and focus control.",
+  },
+  "guides/arkit-pose-teleop": {
+    zh: "用手机做机器人遥操作：以 60 Hz 把 ARKit / ARCore 的 6DoF 位姿传到 Python，附带离合的相对运动示例、延迟数据和示教数据录制方法。",
+    en: "Teleoperate a robot with a phone: stream ARKit / ARCore 6-DoF pose to Python at 60 Hz, with a clutch-based relative-motion example, latency figures and demonstration recording.",
+  },
+  "guides/dataset-mcap": {
+    zh: "用手机采集 SLAM / VIO 和机器人学习数据集：时间同步的视频、IMU、位姿和 LiDAR 深度连同内参录成一个 MCAP 文件，用 Python 或 Rerun 回放。",
+    en: "Record SLAM / VIO and robot-learning datasets with a phone: time-aligned video, IMU, pose and LiDAR depth with intrinsics in one MCAP file, replayed in Python or Rerun.",
+  },
+  "guides/ros2": {
+    zh: "imuninn_ros：把 iPhone 的相机、LiDAR 深度、IMU 和 ARKit 位姿发布成 ROS 2 话题和 TF 的开源包，C++ 和 Python 节点，手机参数映射为 ROS 参数，支持 Humble 和 Jazzy。",
+    en: "imuninn_ros, an open-source ROS 2 package: an iPhone's camera, LiDAR depth, IMU and ARKit pose as ROS 2 topics and TF, phone settings as ROS parameters. C++ and Python nodes for Humble and Jazzy.",
   },
   "python/install": {
     zh: "用 pip 或 uv 安装 imuninn Python 包，以及视频解码、MCAP、Rerun、MCP server 等可选依赖。",
@@ -47,6 +94,10 @@ export const DESCRIPTIONS = {
     zh: "imuninn 进阶用法：自己管理 asyncio 事件循环的 PhoneClient、浏览器同款 WebSocket 传输，以及给 AI agent 用的 MCP server。",
     en: "Advanced imuninn: the asyncio PhoneClient for your own event loop, the WebSocket transport used by browsers, and the MCP server for AI agents.",
   },
+  "python/audio": {
+    zh: "把手机麦克风作为 PCM 音频流实时传到 Python：采样率、格式和处理模式可选，时间戳与视频、IMU 使用同一个设备时钟。",
+    en: "Stream the phone's microphone to Python as PCM audio with selectable sample rate, format and processing; timestamps share the device clock with video and IMU.",
+  },
   "python/frames": {
     zh: "iMuninn 的统一坐标系：z 朝上的 world、device、OpenCV 相机光学系和 REP 145 的 IMU 符号；30 款 iPhone 的镜头位置常量，可导出 URDF、MJCF 和 glTF。",
     en: "iMuninn's unified coordinate frames: z-up world, device, OpenCV camera optical frames and the REP 145 IMU sign; camera positions for 30 iPhone models, with URDF, MJCF and glTF export.",
@@ -76,8 +127,8 @@ export const DESCRIPTIONS = {
     en: "Using the iMuninn iOS app: server status, preview, capture controls, network addresses and the full configuration, plus limits such as staying in the foreground.",
   },
   "phone/android": {
-    zh: "iMuninn Android 版：Camera2 纯相机模式、H.264、IMU，与 iOS 版使用相同的协议。",
-    en: "iMuninn for Android: camera-only mode with Camera2, H.264 and IMU, on the same protocol as the iOS app.",
+    zh: "iMuninn Android 版：ARCore 位姿和深度、Camera2 相机控制、H.264 视频和 IMU，与 iOS 版使用相同的协议；APK 在 GitHub Releases 下载。",
+    en: "iMuninn for Android: ARCore pose and depth, Camera2 camera controls, H.264 video and IMU on the same protocol as the iOS app; APK on GitHub Releases.",
   },
   "phone/privacy": {
     zh: "iMuninn App 隐私政策：不收集任何个人数据，没有账号和服务器，数据只通过局域网发送到你自己的电脑。",

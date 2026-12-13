@@ -17,7 +17,7 @@ pip install imuninn
 imuninn web                 # serves the same page at http://localhost:7430 and opens it
 ```
 
-Opened from `localhost` the browser treats the page as trusted: video decodes and connections to the phone on the LAN are allowed. The page still talks to the phone directly; this computer only serves the files.
+Opened from `localhost` the browser treats the page as trusted: video decodes and connections to the phone on the LAN are allowed. The page still talks to the phone directly; this computer only serves the files (there is no relay), so every v8 feature below works there too.
 
 :::caution[Chrome / Edge alternative: a browser flag]
 Open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, enter `http://imuninn-webviewer.projects.weijinqi.com`, restart the browser, then open the online page over **http://**. The site is then treated as a secure origin; connecting to the phone shows a one-time "allow local network access" prompt. This is a developer setting, only for your own machine.
@@ -49,11 +49,19 @@ The page is a full client, not only a viewer: everything the Python client can d
 | Phone-side recording (`.imuninn`) | Record on phone | `dev.start_recording()` / `stop_recording()` |
 | Record to MCAP | Record MCAP | `imuninn record` |
 | Device info, thermal state, battery | the Device card | `dev.info` / `dev.health` |
+| Whether the session runs, phone recording and its size, errors (v8) | the Device card | `dev.session_state` / `imuninn status` |
+| Lease holder, connected clients and their drop counts (v8) | Advanced → Session and clients | `dev.session_state` / `imuninn status -v` |
+| The camera's actual focus / exposure / white balance / zoom (v8) | Advanced → Actual camera state | `dev.health.camera` / `imuninn status -v` |
+| Profiles stored on the phone: apply / save / delete (v8) | Advanced → Profiles on the phone | `dev.apply_phone_profile()` etc. / `imuninn profile phone-*` |
+| Download recordings from the phone (v8) | Advanced → Recordings on the phone | `dev.download_recording()` / `imuninn recordings pull` |
 
 - **The settings panel is generated from the phone's `Capabilities`**: it lists whatever parameters the phone reports, so a parameter added to the app later shows up without a page change. Parameters tagged "restart" restart the capture session; streams pause briefly.
 - After a change the phone's verdict appears next to the control: `✓` applied; "clamped to ..." when the value was out of range and the phone pulled it back; "rejected" comes with the reason and the control returns to the phone's current value. Changes made on the phone or by another client show up here as well.
 - **Lease**: one client at a time may change parameters. The page takes the lease on its first change; while another client holds it, changes fail and the log says who holds it. "Release control" gives it up, and disconnecting releases it too.
 - **Profiles** are the same YAML files as the Python package (`calibration`, `dataset`, `teleop`, `camera_wide`), or your own file; "Save current config" downloads a YAML that `imuninn profile apply` accepts.
+- **Session state** (protocol v8) comes from the phone itself: the Start / Stop button follows whether the session actually runs (also when it was started on the phone or by another client), and "Record on phone" follows the phone's recording. Older phones do not report it; the page then judges by the data flow as before.
+- **The Advanced section** is collapsed by default, and the page remembers whether you left it open (in the browser's localStorage). The default view keeps the everyday things: connection, video / pose / depth, Start / Stop, recording, whether the session runs / records, and errors. Errors always show in the Device card and are never hidden under Advanced. With a phone older than protocol v8 the Advanced items are unavailable and the section says why.
+- **Recordings on the phone** downloads a `.imuninn` file in 256 KiB chunks over the control connection; convert it with `imuninn convert`. The file being recorded cannot be downloaded until recording stops. The list refreshes when a phone recording stops.
 - **Record MCAP** writes the same format as `imuninn record`, readable by `imuninn rerun --mcap`, `imuninn info` and `imuninn export-audio`. Chrome / Edge ask where to save and write to disk while recording; Safari / Firefox lack that API, so the recording stays in memory and downloads on stop: for long recordings use Chrome / Edge or `imuninn record`. Only the streams the page is subscribed to are recorded.
 
 Python command line only: discovery on the local network (`imuninn list`; browsers cannot do mDNS, hence the address field), the Rerun visualisation, `.imuninn` to MCAP conversion, WAV export.

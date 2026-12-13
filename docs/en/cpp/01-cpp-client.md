@@ -21,6 +21,12 @@ client.start();
 
 Callbacks run on the receive thread, so keep them short. Session-level switches such as `client.set("session.black_screen", true)` use the same keys as Python. There is no Bonjour discovery; get the address from `imuninn list` or the phone's screen.
 
+Besides `on_pose`, `on_imu`, `on_video` and `on_depth` there are `on_health` (battery, thermal state, rates measured on the phone), `on_gap` (a stream was interrupted), `on_config` (the configuration changed) and `on_disconnect` (the control connection closed; not called after your own `close()`). `connect()` throws when the phone does not answer within 5 seconds. `fetch_config()` reads the current configuration from the phone again.
+
+In ROS 2 you do not need to write a node around this library: `imuninn_node` in the [`imuninn_ros`](https://github.com/Bardreamaster/imuninn/tree/main/host/ros2/imuninn_ros) package is built on it.
+
+From protocol v8 `client.on_session_state(...)` / `client.session_state()` give the phone's session state (running, recording file and size, last error, lease holder, clients); `start()` / `stop()` / `start_recording()` still return at once and the phone's answer arrives through that callback. Phone profiles and recording downloads are only in the Python package and the web viewer.
+
 ## Latency benchmark (`tools/bench/latency.py`)
 
 ```bash

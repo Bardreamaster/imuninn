@@ -1,13 +1,13 @@
 [project]
 name = "imuninn"
-version = "0.3.0"
-description = "PC-side client for iMuninn: turn an iPhone into a network sensor node (camera, IMU, ARKit pose, LiDAR depth)"
+version = "0.4.0"
+description = "PC-side client for iMuninn: turn an iPhone or Android phone into a network sensor node (camera, IMU, ARKit / ARCore pose, LiDAR depth)"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT OR Apache-2.0"
 license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 authors = [{ name = "Jinqi Wei" }]
-keywords = ["iphone", "sensor", "arkit", "lidar", "imu", "camera", "robotics", "protobuf", "mcap", "rerun", "urdf", "mjcf"]
+keywords = ["iphone", "android", "sensor", "arkit", "arcore", "lidar", "truedepth", "depth", "rgbd", "imu", "gps", "barometer", "camera", "pose", "robotics", "teleoperation", "dataset", "slam", "protobuf", "mcap", "rerun", "urdf", "mjcf"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",

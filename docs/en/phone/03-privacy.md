@@ -1,8 +1,8 @@
 # Privacy Policy
 
-Last updated: November 16, 2026
+Last updated: December 10, 2026
 
-iMuninn ("the app") streams your iPhone's camera, IMU, ARKit pose, LiDAR depth and, when you turn it on, microphone audio to your own computer over the **local network**. The app does not collect any personal data.
+iMuninn ("the app") streams your iPhone's camera, IMU, ARKit pose, LiDAR / TrueDepth depth and, when you turn them on, microphone audio, location and air pressure to your own computer over the **local network**. The app does not collect any personal data.
 
 ## Data we do not collect
 
@@ -15,7 +15,8 @@ iMuninn ("the app") streams your iPhone's camera, IMU, ARKit pose, LiDAR depth a
 | Permission | Purpose |
 | --- | --- |
 | Camera | Captures video and streams it to a computer you connect on the same local network |
-| Motion & Fitness (accelerometer / gyroscope) | Captures IMU data, sent alongside the video |
+| Motion & Fitness (accelerometer / gyroscope / barometer) | Captures IMU data, sent alongside the video; reads the barometer while the "baro" stream is on |
+| Location (While Using the App) | Reads your location (latitude, longitude, altitude, speed) only while you have the "gps" stream turned on, and streams it to the computer you connect; off by default, and location is not accessed while it is off or while the app is in the background |
 | Microphone | Captures sound only while you have the "audio" stream turned on, and streams it to the computer you connect; off by default, and the microphone is not accessed while it is off |
 | Local Network | Lets your computer discover and connect to the phone via Bonjour (`_imuninn._tcp`) |
 

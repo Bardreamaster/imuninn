@@ -6,7 +6,7 @@ written as-is, one topic per stream, so the dataset format *is* the protocol.
     imuninn replay run1.mcap                 # iterate; `imuninn rerun --mcap run1.mcap` to view
 
 Topics: /imu (ImuSample), /ar_pose (PoseSample), /rgb (VideoFrame), /depth (DepthFrame),
-/audio (AudioChunk), /gap (Gap), /config (ConfigChanged). log_time = PC wall clock (when recording live) or
+/audio (AudioChunk), /gps (LocationSample), /baro (BarometerSample), /gap (Gap), /config (ConfigChanged). log_time = PC wall clock (when recording live) or
 device time (when converting); publish_time = device monotonic time, always.
 
 Messages are stored exactly as the phone sent them (Apple native frames). Files written by this
@@ -33,7 +33,7 @@ METADATA_NAME = "imuninn"
 _TOPIC_TO_CLASS = {
     "/imu": "ImuSample", "/ar_pose": "PoseSample", "/rgb": "VideoFrame", "/depth": "DepthFrame",
     "/gap": "Gap", "/config": "ConfigChanged", "/device": "DeviceInfo", "/capabilities": "Capabilities",
-    "/health": "DeviceHealth", "/audio": "AudioChunk",
+    "/health": "DeviceHealth", "/audio": "AudioChunk", "/gps": "LocationSample", "/baro": "BarometerSample",
 }
 
 _BODY_TO_TOPIC = {
@@ -45,7 +45,25 @@ _BODY_TO_TOPIC = {
     "config_changed": "/config",
     "health": "/health",
     "audio": "/audio",
+    "location": "/gps",
+    "barometer": "/baro",
 }
+
+_CLASS_TO_BODY = {
+    "ImuSample": "imu", "PoseSample": "pose", "VideoFrame": "video", "DepthFrame": "depth", "Gap": "gap",
+    "ConfigChanged": "config_changed", "DeviceHealth": "health", "AudioChunk": "audio",
+    "LocationSample": "location", "BarometerSample": "barometer",
+}
+
+
+def body_field(sample) -> str:
+    """Name of the ``DataMessage`` oneof field that carries `sample` (e.g. ``"imu"`` for an ImuSample)."""
+    return _CLASS_TO_BODY[type(sample).__name__]
+
+
+def as_data_message(sample) -> pb.DataMessage:
+    """Wrap a sample (ImuSample, LocationSample, …) in the ``DataMessage`` envelope."""
+    return pb.DataMessage(**{body_field(sample): sample})
 
 
 class McapRecorder:

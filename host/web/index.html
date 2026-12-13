@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>iMuninn Web Viewer</title>
-    <meta name="description" content="Live view of an iPhone's camera, LiDAR depth, ARKit pose and IMU in the browser, or replay an MCAP recording. Part of iMuninn, the iPhone robot sensor." />
+    <title>iMuninn Web Viewer: phone camera, depth, pose and IMU in the browser</title>
+    <meta name="description" content="Live view of an iPhone or Android phone's camera, LiDAR depth, ARKit / ARCore pose and IMU in the browser, or replay an MCAP recording. Part of iMuninn, the open-source phone-as-robot-sensor app." />
     <link rel="canonical" href="https://imuninn-webviewer.projects.weijinqi.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="iMuninn" />
     <meta property="og:title" content="iMuninn Web Viewer" />
-    <meta property="og:description" content="Live view of an iPhone's camera, LiDAR depth, ARKit pose and IMU in the browser, or replay an MCAP recording." />
+    <meta property="og:description" content="Live view of an iPhone or Android phone's camera, LiDAR depth, ARKit / ARCore pose and IMU in the browser, or replay an MCAP recording." />
     <meta property="og:url" content="https://imuninn-webviewer.projects.weijinqi.com/" />
     <meta property="og:image" content="https://imuninn-webviewer.projects.weijinqi.com/og.jpg" />
     <meta property="og:image:width" content="1200" />
@@ -130,11 +130,33 @@
             <div class="canvas-box"><canvas id="audio-level"></canvas></div>
             <div id="audio-info" class="caption num"></div>
           </section>
+          <section class="card" id="card-location">
+            <div class="card-head"><span class="card-title" data-i18n="location"></span><span class="card-right caption num"><span id="stat-gps"></span> <span id="stat-baro"></span></span></div>
+            <div id="location" class="rows"></div>
+            <div id="location-empty" class="caption" data-i18n="loc_idle"></div>
+          </section>
           <section class="card" id="card-health">
             <div class="card-head"><span class="card-title" data-i18n="health"></span><span class="card-right caption num" id="stat-health"></span></div>
+            <div id="session" class="rows"></div>
             <div id="device-info" class="rows"></div>
             <div id="health" class="rows"></div>
           </section>
+          <details class="card" id="card-advanced">
+            <summary class="card-head"><span class="card-title" data-i18n="advanced"></span><span class="card-right caption" data-i18n="advanced_hint"></span></summary>
+            <div id="adv-v8" class="caption" data-i18n="advanced_needs_v8" hidden></div>
+            <div class="adv-section"><div class="adv-title" data-i18n="adv_session"></div><div id="session-detail" class="rows"></div></div>
+            <div class="adv-section"><div class="adv-title" data-i18n="adv_camera"></div><div id="camera-state" class="rows"></div></div>
+            <div class="adv-section"><div class="adv-title" data-i18n="profile_phone"></div>
+              <div class="toolbar">
+                <select id="phone-profile" class="select" disabled></select>
+                <button id="btn-phone-profile-apply" class="btn ghost small" disabled data-i18n="profile_apply"></button>
+                <button id="btn-profile-phone-save" class="btn ghost small" disabled data-i18n="profile_phone_save" data-i18n-title="profile_phone_save_title"></button>
+                <button id="btn-profile-delete" class="btn ghost small" disabled data-i18n="profile_phone_delete"></button>
+              </div></div>
+            <div class="adv-section"><div class="adv-title-row"><span class="adv-title" data-i18n="recordings"></span>
+              <button id="btn-recordings" class="btn ghost small" disabled data-i18n="refresh"></button></div>
+              <div id="recordings" class="rows"></div></div>
+          </details>
           <section class="card" id="card-log">
             <div class="card-head"><span class="card-title" data-i18n="log"></span></div>
             <pre id="log" class="mono"></pre>

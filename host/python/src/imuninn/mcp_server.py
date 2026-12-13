@@ -127,11 +127,18 @@ def disconnect() -> str:
 
 @server.tool()
 def status() -> dict:
-    """Connection state, lease holder, per-stream counts / drops / rates, current config."""
+    """Connection state, lease holder, per-stream counts / drops / rates, current config; from
+    protocol v8 also the phone's session state (running, recording, errors, clients) and the
+    camera's actual focus / exposure / white balance."""
+    from google.protobuf.json_format import MessageToDict
+
     dev = _need()
+    st, h = dev.session_state, dev.health
     return {
         "connected": dev.connected,
         "lease_holder": dev.lease_holder,
+        "session": MessageToDict(st, preserving_proto_field_name=True) if st is not None else None,
+        "camera": MessageToDict(h.camera, preserving_proto_field_name=True) if h is not None and h.HasField("camera") else None,
         "streams": {k: {"count": v.count, "dropped": v.dropped, "rate_hz": round(v.rate_hz, 1)} for k, v in dev.stats.items()},
         "config": _config_dict(dev.config),
     }
@@ -273,19 +280,18 @@ def snapshot(stream: str = "rgb", max_width: int = 960) -> Image:
 @server.tool()
 def record(path: str, seconds: float = 5.0, streams: str = "") -> dict:
     """Record all (or comma-separated) streams to an MCAP file for `seconds`. Starts the session if needed."""
-    from .mcap_io import McapRecorder, summary
+    from .mcap_io import McapRecorder, as_data_message, summary
 
     dev = _need()
     if streams:
         dev.subscribe([s.stream_id for s in dev.capabilities.streams], unsubscribe=True)
         dev.subscribe(streams.split(","))
     dev.start()
-    field = {pb.ImuSample: "imu", pb.PoseSample: "pose", pb.VideoFrame: "video", pb.DepthFrame: "depth", pb.Gap: "gap", pb.DeviceHealth: "health"}
     with McapRecorder(path, dev.info, dev.capabilities, dev.clock_offset_ns) as rec:
         rec.write_config(dev.config)
         t_end = time.time() + seconds
         for _stream, sample in dev.iter(None, timeout=5, frames="raw"):
-            rec.write(pb.DataMessage(**{field[type(sample)]: sample}))
+            rec.write(as_data_message(sample))
             if time.time() > t_end:
                 break
     if streams:

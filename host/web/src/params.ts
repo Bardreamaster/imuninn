@@ -9,6 +9,7 @@ import { APPLY_RESTART, KIND, valueOf, type Capabilities, type ConfigResult, typ
 // fall back to the phone's label.
 const ZH: Record<string, string> = {
   "session": "会话", "imu": "IMU", "ar_pose": "位姿（AR）", "rgb": "视频", "depth": "深度", "audio": "音频（麦克风）", "health": "设备状态",
+  "gps": "GPS（定位）", "baro": "气压计", "gps.accuracy": "定位精度（越高越耗电）", "baro.rate_hz": "气压计频率",
   "session.mode": "会话模式", "session.black_screen": "采集时黑屏",
   "imu.rate_hz": "IMU 频率", "imu.raw": "原始传感器（未校准）",
   "ar_pose.video_format": "AR 视频格式",
@@ -21,7 +22,7 @@ const ZH: Record<string, string> = {
   "audio.sample_rate": "采样率", "audio.sample_format": "采样格式", "audio.chunk_ms": "分块时长", "audio.processing": "输入处理（raw = 不做增益 / 降噪）",
   "depth.smoothed": "时间平滑", "depth.compression": "压缩", "depth.rate_divisor": "每 N 帧发一帧",
 };
-const EN_GROUP: Record<string, string> = { session: "Session", imu: "IMU", ar_pose: "Pose (AR)", rgb: "Video", depth: "Depth", audio: "Audio (microphone)", health: "Device health" };
+const EN_GROUP: Record<string, string> = { session: "Session", imu: "IMU", ar_pose: "Pose (AR)", rgb: "Video", depth: "Depth", audio: "Audio (microphone)", health: "Device health", gps: "GPS (location)", baro: "Barometer" };
 
 function labelFor(fullKey: string, fallback: string): string {
   if (currentLang() === "zh" && ZH[fullKey]) return ZH[fullKey];

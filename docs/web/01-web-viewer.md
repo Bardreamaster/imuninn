@@ -17,7 +17,7 @@ pip install imuninn
 imuninn web                 # 在 http://localhost:7430 托管同一页面并打开浏览器
 ```
 
-从 `localhost` 打开时浏览器把页面当作可信来源：视频能解码，也允许连局域网里的手机。页面本身仍然直连手机，这台电脑只负责提供页面。
+从 `localhost` 打开时浏览器把页面当作可信来源：视频能解码，也允许连局域网里的手机。页面本身仍然直连手机，这台电脑只负责提供页面（不做中转），所以下面的 v8 功能在这里同样可用。
 
 :::caution[Chrome / Edge 的另一种办法：改浏览器 flag]
 打开 `chrome://flags/#unsafely-treat-insecure-origin-as-secure`，填入 `http://imuninn-webviewer.projects.weijinqi.com`，重启浏览器，然后用 **http://** 打开在线页面。这会让浏览器把该站点当作安全来源，连接手机时会弹一次「允许访问本地网络」的提示。这是开发者选项，只建议在自己的电脑上用。
@@ -49,10 +49,18 @@ imuninn web                 # 在 http://localhost:7430 托管同一页面并打
 | 手机端录制（`.imuninn`） | 「手机端录制」 | `dev.start_recording()` / `stop_recording()` |
 | 录成 MCAP | 「录制 MCAP」 | `imuninn record` |
 | 设备信息、热状态、电量 | 「设备状态」卡片 | `dev.info` / `dev.health` |
+| 会话是否在跑、手机录制和大小、错误（v8） | 「设备状态」卡片 | `dev.session_state` / `imuninn status` |
+| 控制权持有者、已连接的客户端和丢包数（v8） | 「高级」→「会话与客户端」 | `dev.session_state` / `imuninn status -v` |
+| 相机实际对焦 / 曝光 / 白平衡 / 变焦（v8） | 「高级」→「相机实际状态」 | `dev.health.camera` / `imuninn status -v` |
+| 手机上的预设：应用 / 保存 / 删除（v8） | 「高级」→「手机上的预设」 | `dev.apply_phone_profile()` 等 / `imuninn profile phone-*` |
+| 从手机下载录制（v8） | 「高级」→「手机上的录制」 | `dev.download_recording()` / `imuninn recordings pull` |
 
 - **参数面板是按手机上报的能力（`Capabilities`）生成的**：手机有什么参数就列什么，App 以后加了新参数，页面不用改。带「重启」标记的参数会重启采集会话，各流短暂中断。
 - 改一个参数后，旁边显示手机的结论：`✓` 已应用；「已限幅为 …」表示超出范围被手机收到范围内；「已拒绝」会带上原因，并把控件恢复成手机上的当前值。手机 App 上或其他客户端改了参数，页面也会跟着更新。
 - **控制权**：同一时间只有一个客户端能改参数。页面第一次改参数时自动拿到控制权；被别的客户端占着时，改动会失败并在日志里说明是谁占着。点「释放控制权」把它让出来，断开连接时也会自动释放。
+- **会话状态**（协议 v8）来自手机本身：「开始采集 / 停止」按钮跟随会话是否真的在跑（在手机上或被别的客户端启动的也算），「手机端录制」跟随手机的录制状态。旧版手机不报告这些，页面仍按有没有数据来判断。
+- **「高级」栏**默认折叠，页面记住它是展开还是折叠（存在浏览器的 localStorage）。默认视图只放常用内容：连接、视频 / 位姿 / 深度、开始 / 停止、录制、会话是否在跑 / 在录，以及错误；错误永远显示在「设备状态」卡片里，不会藏进「高级」。手机协议低于 v8 时「高级」栏里的内容不可用，会写明原因。
+- **手机上的录制**通过控制连接以 256 KiB 为一块下载 `.imuninn` 文件，用 `imuninn convert` 转成 MCAP。正在录的文件要等停止录制后才能下载。手机端录制停止时列表会自动刷新。
 - **预设**用的是和 Python 包相同的 YAML（`calibration`、`dataset`、`teleop`、`camera_wide`），也能加载自己的文件；「保存当前配置」下载一份可以直接给 `imuninn profile apply` 用的 YAML。
 - **录制 MCAP** 写出的文件和 `imuninn record` 同一格式，`imuninn rerun --mcap`、`imuninn info`、`imuninn export-audio` 都能读。Chrome / Edge 会先让你选保存位置，边录边写盘；Safari / Firefox 没有这个接口，内容先留在内存里，停止时一次下载，所以长时间录制请用 Chrome / Edge 或 `imuninn record`。只录页面订阅了的流。
 

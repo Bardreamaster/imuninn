@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { AppState, Platform, Pressable, Text, View } from "react-native";
 
 import { MuninnCore } from "../../modules/muninn-core/src";
 import { t } from "./i18n";
@@ -14,7 +14,14 @@ const IDLE_MS = 5000;
  *
  *  `enabled` is the session parameter `session.black_screen` from the config store, so
  *  the phone button and a remote `dev.set("session.black_screen", True)` are one switch;
- *  `setEnabled` writes it back through the normal config patch path. */
+ *  `setEnabled` writes it back through the normal config patch path.
+ *
+ *  While the app is not in front (iOS: inactive, e.g. Control Center or Notification
+ *  Center pulled down; Android: window focus lost to the notification shade; either:
+ *  background) the countdown is cancelled and a dark screen is woken, so the system
+ *  panel is never covered at brightness 0. Back in front the full IDLE_MS restarts.
+ *  `modalOpen`: one of our own Modals is up. On Android it is a Dialog window that also
+ *  takes focus from the activity, which must not count as leaving the app. */
 const activityListeners = new Set<() => void>();
 
 /** "The user touched something": for views the main view's onTouchStart does not cover.
@@ -24,10 +31,21 @@ export function reportActivity(): void {
   activityListeners.forEach((f) => f());
 }
 
-export function useBlackScreen(enabled: boolean, setEnabled: (v: boolean) => void) {
+/** Hears `reportActivity` calls; returns the function that stops listening. */
+export function onReportedActivity(f: () => void): () => void {
+  activityListeners.add(f);
+  return () => { activityListeners.delete(f); };
+}
+
+export function useBlackScreen(enabled: boolean, setEnabled: (v: boolean) => void, modalOpen = false) {
   const [dimmed, setDimmed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedBrightness = useRef<number | null>(null);
+  const inFront = useRef(true);
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+  const modalOpenRef = useRef(modalOpen);
+  modalOpenRef.current = modalOpen;
 
   const clear = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -50,7 +68,7 @@ export function useBlackScreen(enabled: boolean, setEnabled: (v: boolean) => voi
 
   const arm = useCallback(() => {
     clear();
-    timer.current = setTimeout(dim, IDLE_MS);
+    if (inFront.current) timer.current = setTimeout(dim, IDLE_MS);
   }, [dim]);
 
   /** Any touch while enabled: wake (if dark) and re-arm the idle timer. */
@@ -73,6 +91,23 @@ export function useBlackScreen(enabled: boolean, setEnabled: (v: boolean) => voi
     activityListeners.add(local);
     return () => { sub.remove(); activityListeners.delete(local); };
   }, []);
+
+  // System panel / background: no countdown and no dark screen while the app is not in
+  // front; coming back restarts the full countdown.
+  useEffect(() => {
+    const leave = () => { inFront.current = false; clear(); wake(); };
+    const back = () => {
+      if (inFront.current) return;
+      inFront.current = true;
+      if (enabledRef.current) arm();
+    };
+    const subs = [AppState.addEventListener("change", (s) => (s === "active" ? back() : leave()))];
+    if (Platform.OS === "android") {
+      subs.push(AppState.addEventListener("blur", () => { if (!modalOpenRef.current) leave(); }));
+      subs.push(AppState.addEventListener("focus", back));
+    }
+    return () => subs.forEach((s) => s.remove());
+  }, [arm, wake]);
 
   // Follow the switch wherever it was flipped (button, remote client, profile).
   useEffect(() => {

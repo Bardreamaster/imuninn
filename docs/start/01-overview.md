@@ -17,7 +17,7 @@ iMuninn 把 iPhone 变成网络上的一个传感器节点：相机（H.264）�
 | 流 | 内容 | 典型速率 |
 | --- | --- | --- |
 | `ar_pose` | ARKit 位姿（右手系、Y 上、相机朝 −Z）+ 相机内参 + 追踪状态 | 60 Hz |
-| `imu` | 加速度 + 角速度（CoreMotion 融合值，或原始传感器） | 100–200 Hz |
+| `imu` | 加速度 + 角速度（CoreMotion 融合值，或原始传感器） | iPhone 100 Hz；Android 取传感器的最高速率（Pixel 10a 为 400 Hz） |
 | `rgb` | H.264 视频，每帧带内参和 `rotation_deg` | 30–60 fps |
 | `depth` | LiDAR 深度 256×192，毫米 + 置信度，LZ4 | 60 Hz（Pro 机型） |
 | `health` | 热状态、电量、手机端实际帧率、编码丢帧 | 0.2–5 Hz |

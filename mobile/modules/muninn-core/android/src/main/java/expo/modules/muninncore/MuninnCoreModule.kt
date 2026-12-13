@@ -1,6 +1,7 @@
 // Thin Expo adapter (§4.2). Everything substantive lives in core/.
 package expo.modules.muninncore
 
+import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.content.Context
@@ -64,6 +65,8 @@ class MuninnCoreModule : Module() {
           "videoHz" to s.videoHz,
           "depthHz" to s.depthHz,
           "audioHz" to s.audioHz,
+          "gpsHz" to s.gpsHz,
+          "baroHz" to s.baroHz,
           "videoKbps" to s.videoKbps,
           "encoderDropped" to s.encoderDropped.toInt(),
           "frameWidth" to s.frameWidth,
@@ -76,6 +79,13 @@ class MuninnCoreModule : Module() {
           "blackScreen" to s.blackScreen,
           "writer" to s.writer,
           "lastError" to s.lastError,
+          "camera" to s.camera?.let { c ->
+            mapOf("focusMode" to c.focusMode, "lensPosition" to c.lensPosition, "adjustingFocus" to c.adjustingFocus,
+              "iso" to c.iso, "exposureMs" to c.exposureMs, "exposureMode" to c.exposureMode,
+              "wbMode" to c.wbMode, "wbTemperatureK" to c.wbTemperatureK, "wbTint" to c.wbTint,
+              "exposureBias" to c.exposureBias, "zoom" to c.zoom, "torch" to c.torch, "hdr" to c.hdr,
+              "lowLightBoost" to c.lowLightBoost, "stabilization" to c.stabilization)
+          },
         ))
       }
       m.onConfigChanged = { cfg -> sendEvent("onConfig", mapOf("config" to ConfigJSON.config(cfg))) }
@@ -167,9 +177,12 @@ class MuninnCoreModule : Module() {
     val perms = appContext.permissions
     if (perms == null || appContext.currentActivity == null) { done(false); return }
     try {
+      // Location: Android 12+ ignores a request for fine alone, and the user may grant only approximate.
+      val asked = if (permission == Manifest.permission.ACCESS_FINE_LOCATION)
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION) else arrayOf(permission)
       perms.askForPermissions(PermissionsResponseListener { result ->
-        done(result[permission]?.status == PermissionsStatus.GRANTED)
-      }, permission)
+        done(asked.any { result[it]?.status == PermissionsStatus.GRANTED })
+      }, *asked)
     } catch (e: Exception) {
       done(context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
     }

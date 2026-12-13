@@ -31,9 +31,12 @@ data class ConfigEnvironment(
   var lenses: List<String> = emptyList(),
   var cameraFormats: Map<String, List<String>> = emptyMap(),   // lens -> format ids
   var imuAvailable: Boolean = false,
+  var imuMaxRateHz: Int = ImuSource.DEFAULT_MAX_RATE_HZ,       // what this phone's sensors deliver
   var arAvailable: Boolean = false,
   var depthAvailable: Boolean = false,
   var audioAvailable: Boolean = false,
+  var locationAvailable: Boolean = false,
+  var barometerAvailable: Boolean = false,
   var camera: CameraRanges = CameraRanges(),
 )
 
@@ -82,8 +85,11 @@ class ConfigStore(private val env: ConfigEnvironment) {
     sessionSpecs["black_screen"] = spec("black_screen", "Black screen while capturing", ParamSpec.Kind.KIND_BOOL, I, pbBool(false))
     for ((key, sp) in sessionSpecs) if (key != "mode") config.putSessionParams(key, sp.current)
 
+    val imuMaxRate = (env.imuMaxRateHz / 10 * 10).coerceAtLeast(ImuSource.MIN_RATE_HZ)
     addStream("imu", StreamKind.STREAM_KIND_IMU, Transport.TRANSPORT_UDP, env.imuAvailable, listOf(
-      spec("rate_hz", "IMU rate", ParamSpec.Kind.KIND_INT, I, pbInt(100), unit = "Hz", min = 10.0, max = 200.0, step = 10.0),
+      // The upper limit is the phone's own (ImuSource.maxRateHz), rounded down to the step.
+      spec("rate_hz", "IMU rate", ParamSpec.Kind.KIND_INT, I, pbInt(minOf(100, imuMaxRate).toLong()), unit = "Hz",
+        min = ImuSource.MIN_RATE_HZ.toDouble(), max = imuMaxRate.toDouble(), step = 10.0),
       spec("raw", "Raw sensors (uncalibrated)", ParamSpec.Kind.KIND_BOOL, I, pbBool(false)),
     ))
 
@@ -137,6 +143,19 @@ class ConfigStore(private val env: ConfigEnvironment) {
         spec("smoothed", "Temporally smoothed", ParamSpec.Kind.KIND_BOOL, R, pbBool(true)),
         spec("compression", "Compression", ParamSpec.Kind.KIND_ENUM, I, pbStr("lz4"), choices = listOf("lz4", "none")),
         spec("rate_divisor", "Send every Nth frame", ParamSpec.Kind.KIND_INT, I, pbInt(1), min = 1.0, max = 6.0, step = 1.0),
+      ))
+    }
+
+    // Location and barometer (v9). Off by default; location asks for its permission the first
+    // time it is enabled. Android lets the barometer run faster than iOS's fixed 1 Hz.
+    if (env.locationAvailable) {
+      addStream("gps", StreamKind.STREAM_KIND_LOCATION, Transport.TRANSPORT_UDP, false, listOf(
+        spec("accuracy", "Accuracy (100m saves power)", ParamSpec.Kind.KIND_ENUM, I, pbStr("best"), choices = LocationSource.ACCURACIES),
+      ))
+    }
+    if (env.barometerAvailable) {
+      addStream("baro", StreamKind.STREAM_KIND_BAROMETER, Transport.TRANSPORT_UDP, false, listOf(
+        spec("rate_hz", "Barometer rate", ParamSpec.Kind.KIND_INT, I, pbInt(1), unit = "Hz", min = 1.0, max = 25.0, step = 1.0),
       ))
     }
   }

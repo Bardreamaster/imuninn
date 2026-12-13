@@ -124,11 +124,22 @@ public final class ControlServer {
     listener?.stateUpdateHandler = nil
     listener?.cancel()
     listener = nil
-    for c in clients.values { c.connection.cancel() }
+    let gone = Array(clients.values)
     for s in dataSinks.values { s.disconnect() }
     clients = [:]
     dataSinks = [:]
     state = "stopped"
+    // The connections' .cancelled handlers run later and find the map empty, so every client is
+    // reported here. Without this the owner never learned that they had left: a client holding
+    // the config lease kept it, and once the app had been in the background every write was
+    // refused with 409 "config lease held by" until the app was restarted.
+    for c in gone {
+      c.connection.cancel()
+      c.udp.disconnect()
+      c.tcp?.disconnect()
+      c.ws?.disconnect()
+      onDisconnect?(c)
+    }
   }
 
   /// Rebuild the listener (after suspension or a network change) if it is not listening.

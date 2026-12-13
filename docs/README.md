@@ -4,7 +4,8 @@
 
 | 栏目 | 目录 | 内容 |
 | --- | --- | --- |
-| 开始 | [`start/`](start/) | iMuninn 是什么、装 App、连上手机、三种接收方式 |
+| 开始 | [`start/`](start/) | iMuninn 是什么、装 App、连上手机、三种接收方式、与同类工具的对比 |
+| 指南 | [`guides/`](guides/) | 按用途写的入口页：iPhone LiDAR 深度到 Python、手机当 IMU 和相机、手机遥操作、采集数据集、ROS 2 |
 | Python 包 | [`python/`](python/) | `pip install imuninn`：安装、快速开始、概念、视频 / 深度 / MCAP / Rerun、CLI 与 API 参考（生成）、高级用法 |
 | Web 查看器 | [`web/`](web/) | 浏览器里看手机数据，不装任何东西 |
 | C++ 库 | [`cpp/`](cpp/) | 无依赖的 C++ 客户端与延迟测试 |

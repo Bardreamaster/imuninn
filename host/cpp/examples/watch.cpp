@@ -32,6 +32,14 @@ int main(int argc, char** argv) {
     if (depths++ % 60 == 0)
       std::printf("depth seq=%llu %ux%u %zu B\n", (unsigned long long)d.header().seq(), d.width(), d.height(), d.depth_mm().size());
   });
+  client.on_location([&](const imuninn::pb::LocationSample& l) {
+    std::printf("gps  seq=%llu lat=%.7f lon=%.7f acc=%.1f m%s\n", (unsigned long long)l.header().seq(), l.latitude_deg(),
+                l.longitude_deg(), l.horizontal_accuracy_m(), l.has_altitude_m() ? "" : " (no altitude)");
+  });
+  client.on_barometer([&](const imuninn::pb::BarometerSample& b) {
+    std::printf("baro seq=%llu %.2f hPa rel_alt=%+.2f m\n", (unsigned long long)b.header().seq(), b.pressure_pa() / 100.0,
+                b.relative_altitude_m());
+  });
 
   client.connect();
   std::printf("connected to %s (%s), offset %.3f ms\n", client.device().device_name().c_str(),

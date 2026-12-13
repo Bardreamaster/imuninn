@@ -12,7 +12,9 @@ public struct VideoFormatChoice {
 public final class ArSource: NSObject, ARSessionDelegate {
   public static let poseStreamId = "ar_pose"
 
-  public let session = ARSession()
+  /// Replaced after every stop (see stop()); touched on the session manager's queue. The preview
+  /// picks up the new one through sessionReplacedNotification.
+  public private(set) var session = ARSession()
   private let delegateQueue = DispatchQueue(label: "imuninn.ar", qos: .userInteractive)
   private var seq: UInt64 = 0
   public private(set) var running = false
@@ -28,8 +30,13 @@ public final class ArSource: NSObject, ARSessionDelegate {
   public private(set) var depthEnabled = false
   public private(set) var depthSmoothed = false
   public var onTracking: ((ARCamera.TrackingState) -> Void)?
+  /// Session failure text (shown on the phone and sent as SessionState.last_error).
+  public var onError: ((String) -> Void)?
 
   public private(set) var videoFormatId: String
+  /// Configuration the session is running with, kept so runtime changes can re-run it.
+  /// Touched only on the session manager's queue (start / applyCamera / stop).
+  private var configuration: ARWorldTrackingConfiguration?
 
   public override init() {
     videoFormatId = Self.videoFormats().first?.id ?? ""
@@ -37,6 +44,8 @@ public final class ArSource: NSObject, ARSessionDelegate {
     session.delegate = self
     session.delegateQueue = delegateQueue
   }
+
+  public static let sessionReplacedNotification = Notification.Name("imuninn.arSessionReplaced")
 
   public static var supported: Bool { ARWorldTrackingConfiguration.isSupported }
   public static var depthSupported: Bool { ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) }
@@ -70,6 +79,7 @@ public final class ArSource: NSObject, ARSessionDelegate {
     config.worldAlignment = .gravity
     seq = 0
     running = true
+    configuration = config
     session.run(config, options: [.resetTracking, .removeExistingAnchors])
     applyCamera(camera)
   }
@@ -86,13 +96,40 @@ public final class ArSource: NSObject, ARSessionDelegate {
   }
 
   public func applyCamera(key: String, _ s: CameraSettings) {
+    if key == "focus_mode", setAutoFocus(s) { return }
     guard let d = captureDevice else { return }
     CameraControl.apply(key: key, s, to: d, connection: nil, cameraMode: false)
   }
 
+  /// ARKit owns autofocus through `isAutoFocusEnabled`; writing only the capture device leaves
+  /// the configuration and the device disagreeing (ARKit can switch AF back on). When
+  /// rgb.focus_mode crosses auto <-> locked/manual, re-run the session with the new flag and
+  /// no options, so tracking and anchors (the pose) are kept, then re-apply every camera
+  /// setting on the device. Returns false when the AF flag is unchanged (direct device path).
+  private func setAutoFocus(_ s: CameraSettings) -> Bool {
+    guard running, let config = configuration else { return false }
+    let auto = s.focusMode == "auto"
+    guard config.isAutoFocusEnabled != auto else { return false }
+    config.isAutoFocusEnabled = auto
+    session.run(config)
+    applyCamera(s)
+    return true
+  }
+
   public func stop() {
+    let used = configuration != nil
     session.pause()
     running = false
+    configuration = nil
+    guard used else { return }
+    // A paused ARSession keeps hold of the cameras: the next AVCaptureDevice format change then
+    // blocks for ~9 s (AR -> camera mode switch). Dropping the session releases them at once.
+    session.delegate = nil
+    let next = ARSession()
+    next.delegate = self
+    next.delegateQueue = delegateQueue
+    session = next
+    NotificationCenter.default.post(name: Self.sessionReplacedNotification, object: next)
   }
 
 
@@ -143,6 +180,7 @@ public final class ArSource: NSObject, ARSessionDelegate {
   public func session(_ session: ARSession, didFailWithError error: Error) {
     NSLog("[imuninn] ar session failed: \(error)")
     running = false
+    onError?("AR session failed: \(error.localizedDescription)")
   }
 
   public func sessionWasInterrupted(_ session: ARSession) {

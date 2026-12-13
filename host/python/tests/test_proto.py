@@ -24,3 +24,16 @@ def test_header_on_imu():
     s.accel.z = -9.81
     d = pb.DataMessage(imu=s)
     assert pb.DataMessage.FromString(d.SerializeToString()).imu.header.seq == 42
+
+
+def test_health_camera_state_v8():
+    h = pb.DeviceHealth()
+    assert not h.HasField("camera")  # unset when the phone has no camera running (or is older than v8)
+    h.camera.focus_mode = "continuous_auto"
+    h.camera.lens_position = 0.7
+    h.camera.adjusting_focus = True
+    h.camera.exposure_ms = 8.3
+    back = pb.DeviceHealth.FromString(h.SerializeToString())
+    assert back.HasField("camera")
+    assert back.camera.focus_mode == "continuous_auto" and abs(back.camera.lens_position - 0.7) < 1e-6
+    assert back.camera.adjusting_focus and back.camera.exposure_ms == 8.3

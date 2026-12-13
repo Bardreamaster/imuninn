@@ -36,7 +36,7 @@ echo "exporting $REF ($(git -C "$REPO" rev-parse --short "$REF")) from $REPO"
 
 ALLOW=(
   README.md README.zh-CN.md LICENSE-MIT LICENSE-APACHE .gitignore .github
-  protocol host/python host/cpp host/web tools docs site mobile
+  protocol host/python host/cpp host/web host/ros2 tools docs site mobile
 )
 EXCLUDE=(
   --exclude .git --exclude node_modules --exclude dist --exclude build --exclude .venv --exclude __pycache__

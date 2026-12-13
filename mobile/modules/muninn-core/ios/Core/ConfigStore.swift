@@ -24,6 +24,8 @@ public struct ConfigEnvironment {
   public var arAvailable = false
   public var depthAvailable = false
   public var audioAvailable = false
+  public var locationAvailable = false
+  public var barometerAvailable = false
   public var camera = CameraRanges()
   public init() {}
 }
@@ -77,7 +79,11 @@ public final class ConfigStore {
     for (key, spec) in sessionSpecs where key != "mode" { config.sessionParams[key] = spec.current }
 
     addStream("imu", .imu, .udp, enabled: env.imuAvailable, params: [
-      Self.spec("rate_hz", "IMU rate", .int, .immediate, unit: "Hz", min: 10, max: 200, step: 10, current: Self.i(100)),
+      // The upper limit is what the device delivers. Core Motion gives an app at most about
+      // 100 Hz on every iPhone and iPad model (the cap is the system's, there is no per-model
+      // value to query), so a higher request is clamped (ConfigResult: CLAMPED, effective 100)
+      // rather than accepted and not met. Android reads its limit from the sensors.
+      Self.spec("rate_hz", "IMU rate", .int, .immediate, unit: "Hz", min: 10, max: 100, step: 10, current: Self.i(100)),
       Self.spec("raw", "Raw sensors (uncalibrated)", .bool, .immediate, current: Self.b(false)),
     ])
 
@@ -136,6 +142,18 @@ public final class ConfigStore {
         Self.spec("compression", "Compression", .enum, .immediate, choices: ["lz4", "none"], current: Self.s("lz4")),
         Self.spec("rate_divisor", "Send every Nth frame", .int, .immediate, min: 1, max: 6, step: 1, current: Self.i(1)),
       ])
+    }
+
+    // Location and barometer (v9). Off by default: each asks for a permission the first time
+    // it is enabled (location "While Using the App"; barometer Motion & Fitness).
+    if env.locationAvailable {
+      addStream("gps", .location, .udp, enabled: false, params: [
+        Self.spec("accuracy", "Accuracy (navigation uses more power)", .enum, .immediate,
+                  choices: LocationSource.accuracies, current: Self.s("best")),
+      ])
+    }
+    if env.barometerAvailable {
+      addStream("baro", .barometer, .udp, enabled: false, params: [])
     }
   }
 
