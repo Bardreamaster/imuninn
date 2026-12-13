@@ -22,6 +22,7 @@ import android.os.HandlerThread
 import android.util.Log
 import android.util.Range
 import android.view.Surface
+import io.imuninn.proto.CameraState
 
 data class CameraIntrinsics(val width: Int, val height: Int, val fx: Double, val fy: Double, val cx: Double, val cy: Double)
 
@@ -96,6 +97,9 @@ class CameraSource(ctx: Context) {
   private var session: CameraCaptureSession? = null
   private var request: CaptureRequest.Builder? = null
   private var targets: List<Surface> = emptyList()
+  /** The one of `targets` that is the on-screen preview, if any, and whether frames go to it. */
+  private var preview: Surface? = null
+  @Volatile private var previewFed = true
   @Volatile var running = false
     private set
   var current: LensInfo? = null
@@ -112,11 +116,14 @@ class CameraSource(ctx: Context) {
   private var ranges = CameraRanges()
   /** Last focus distance (diopters) the HAL reported; used when focus_mode becomes "locked". */
   @Volatile private var lastFocusDiopters: Float? = null
+  /** Latest capture result, read back for DeviceHealth.camera (v8). Metadata only, no buffers. */
+  @Volatile private var lastResult: TotalCaptureResult? = null
   var onError: ((String) -> Unit)? = null
 
   private val captureCallback = object : CameraCaptureSession.CaptureCallback() {
     override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
       result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { lastFocusDiopters = it }
+      lastResult = result
     }
   }
 
@@ -179,8 +186,13 @@ class CameraSource(ctx: Context) {
   val rotationDeg: Int get() = current?.sensorOrientation ?: 90
   fun intrinsics(): CameraIntrinsics? = current?.intrinsics(width, height)
 
-  /** Opens the lens and streams into `targets` (preview and/or encoder surfaces). */
-  fun start(lensName: String, formatId: String, camera: CameraSettings, targets: List<Surface>) {
+  /**
+   * Opens the lens and streams into `targets` (preview and/or encoder surfaces). `preview`
+   * names the target that is the on-screen preview; with `feedPreview` false it is part of
+   * the capture session but gets no frames until [setPreviewFeed] turns it on.
+   */
+  fun start(lensName: String, formatId: String, camera: CameraSettings, targets: List<Surface>,
+            preview: Surface? = null, feedPreview: Boolean = true) {
     stop()
     val info = lens(lensName) ?: lenses.firstOrNull() ?: run { onError?.invoke("no camera"); return }
     val (w, h, f) = parse(formatId).takeIf { it.first > 0 } ?: parse(info.formats.firstOrNull() ?: "1280x720@30")
@@ -191,7 +203,10 @@ class CameraSource(ctx: Context) {
     ranges = CameraRanges.probe(info.characteristics)
     CameraControl.resetWarnings()
     lastFocusDiopters = null
+    lastResult = null
     this.targets = targets
+    this.preview = preview?.takeIf { it in targets }
+    previewFed = feedPreview
     if (targets.isEmpty()) return
     running = true
     try {
@@ -220,7 +235,9 @@ class CameraSource(ctx: Context) {
   private fun createSession(cam: CameraDevice) {
     try {
       val b = cam.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
-      for (t in targets) b.addTarget(t)
+      // A request needs at least one target, so the preview is only left out next to another output.
+      val skipPreview = !previewFed && targets.size > 1
+      for (t in targets) if (!(skipPreview && t === preview)) b.addTarget(t)
       applyControls(b)
       request = b
       val callback = object : CameraCaptureSession.StateCallback() {
@@ -267,9 +284,82 @@ class CameraSource(ctx: Context) {
     }
   }
 
+  /**
+   * Sends frames to the preview surface or stops sending them, without a new capture
+   * session: a repeating request may target any subset of the session's outputs, so the
+   * encoder's stream is not interrupted (removing the output itself would restart it).
+   * Returns false when that is not possible here (not running, no preview output, or the
+   * preview is the only output); the caller then restarts the video.
+   */
+  fun setPreviewFeed(on: Boolean): Boolean {
+    val p = preview ?: return false
+    if (!running || targets.size < 2) return false
+    previewFed = on
+    handler.post {
+      // No request yet: the session is still being opened and createSession reads previewFed.
+      val b = request ?: return@post
+      try {
+        if (previewFed) b.addTarget(p) else b.removeTarget(p)
+        session?.setRepeatingRequest(b.build(), captureCallback, handler)
+      } catch (e: Exception) { Log.w(TAG, "camera preview feed failed: $e") }
+    }
+    return true
+  }
+
+  /**
+   * What the camera is actually doing (latest CaptureResult), in the iOS vocabulary of
+   * CameraState; null when not streaming. White balance temperature/tint are not reported (0).
+   */
+  fun cameraState(): CameraState? {
+    if (!running) return null
+    val r = lastResult ?: return null
+    val b = CameraState.newBuilder()
+    b.focusMode = when (r.get(CaptureResult.CONTROL_AF_MODE)) {
+      CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE -> "continuous_auto"
+      CameraMetadata.CONTROL_AF_MODE_AUTO, CameraMetadata.CONTROL_AF_MODE_MACRO -> "auto"
+      CameraMetadata.CONTROL_AF_MODE_OFF -> "locked"
+      else -> "unknown"
+    }
+    // Same mapping as CameraControl's rgb.lens_position: 1 - diopters / minimum-focus diopters.
+    val minD = current?.characteristics?.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+    val d = r.get(CaptureResult.LENS_FOCUS_DISTANCE)
+    b.lensPosition = if (d != null && minD > 0f) (1f - d / minD).coerceIn(0f, 1f) else -1f
+    val afState = r.get(CaptureResult.CONTROL_AF_STATE)
+    val scanning = afState == CameraMetadata.CONTROL_AF_STATE_PASSIVE_SCAN || afState == CameraMetadata.CONTROL_AF_STATE_ACTIVE_SCAN
+    b.adjustingFocus = scanning || r.get(CaptureResult.LENS_STATE) == CameraMetadata.LENS_STATE_MOVING
+    r.get(CaptureResult.SENSOR_SENSITIVITY)?.let { b.iso = it.toFloat() }
+    r.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { b.exposureMs = it / 1e6 }
+    b.exposureMode = when (r.get(CaptureResult.CONTROL_AE_MODE)) {
+      null -> "unknown"
+      CameraMetadata.CONTROL_AE_MODE_OFF -> "custom"
+      else -> if (r.get(CaptureResult.CONTROL_AE_LOCK) == true) "locked" else "continuous_auto"
+    }
+    b.wbMode = when (r.get(CaptureResult.CONTROL_AWB_MODE)) {
+      null -> "unknown"
+      CameraMetadata.CONTROL_AWB_MODE_OFF -> "locked"   // manual gains, like iOS's locked-with-gains
+      CameraMetadata.CONTROL_AWB_MODE_AUTO -> if (r.get(CaptureResult.CONTROL_AWB_LOCK) == true) "locked" else "continuous_auto"
+      else -> "locked"                                  // a fixed preset (no MANUAL_POST_PROCESSING)
+    }
+    val ch = current?.characteristics
+    val step = ch?.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+    val comp = r.get(CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION)
+    if (step != null && comp != null) b.exposureBias = comp * step.toFloat()
+    b.zoom = if (android.os.Build.VERSION.SDK_INT >= 30) (r.get(CaptureResult.CONTROL_ZOOM_RATIO)?.toDouble() ?: 1.0) else 1.0
+    b.torch = r.get(CaptureResult.FLASH_MODE) == CameraMetadata.FLASH_MODE_TORCH &&
+      r.get(CaptureResult.FLASH_STATE) == CameraMetadata.FLASH_STATE_FIRED
+    b.stabilization = when (r.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE)) {
+      CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF -> "off"
+      CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON -> "standard"
+      null -> ""
+      else -> "other"
+    }
+    return b.build()
+  }
+
   fun stop() {
     if (!running && device == null) return
     running = false
+    lastResult = null
     try { session?.stopRepeating() } catch (_: Exception) {}
     try { session?.close() } catch (_: Exception) {}
     session = null

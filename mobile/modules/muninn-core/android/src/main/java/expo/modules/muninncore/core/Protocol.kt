@@ -6,7 +6,7 @@ import android.os.SystemClock
 const val TAG = "imuninn"
 
 /** Keep in sync with protocol/VERSION. */
-const val PROTOCOL_VERSION = 7
+const val PROTOCOL_VERSION = 9
 
 /**
  * Coordinate-frame convention this build reports (protocol/frames/convention.json,

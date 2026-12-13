@@ -23,10 +23,12 @@ Entity layout, one subtree per device (`<dev>` = sanitised device name), in the 
     world/<dev>/depth_points     Transform3D (as depth) + Points3D: depth back-projected on the PC, coloured from the RGB
                                  frame (`--points`, needs `--video decode`; otherwise depth-coloured);
                                  points and the confidence image are capped at `--points-hz` (10 Hz)
-    plots/<dev>/imu/{accel,gyro,mag} (accel with the REP 145 sign: flat screen-up z = +9.81), plots/<dev>/pose/tracking, plots/<dev>/health/{thermal,battery,rates,video_kbps}
+    plots/<dev>/imu/{accel,gyro,mag} (accel with the REP 145 sign: flat screen-up z = +9.81), plots/<dev>/pose/tracking, plots/<dev>/health/{thermal,battery,rates,video_kbps,lens_position}
     plots/<dev>/audio/level      Scalars: RMS level of each audio chunk in dBFS (Rerun cannot play sound;
                                  `imuninn export-audio` writes a WAV aligned to the device clock)
-    events/<dev>                 TextLog: tracking / thermal / low-power changes, gaps, config changes
+    plots/<dev>/gps/{altitude,speed,accuracy}, plots/<dev>/baro/{pressure,relative_altitude}
+    map/<dev>/gps                GeoPoints: each fix on the map view (WGS 84)
+    events/<dev>                 TextLog: tracking / thermal / low-power / focus-mode changes, gaps, config changes
 
 Timelines: `pc` (wall clock, from clock sync when live or MCAP log_time when replaying) and
 `device` (device monotonic clock, as a duration). Sequence numbers are not a timeline: streams
@@ -152,7 +154,7 @@ class RerunSink:
         self.trajectory = trajectory
         self.device_timeline = device_timeline
         self.pc_offset_ns = pc_offset_ns
-        self.counts = {"imu": 0, "ar_pose": 0, "rgb": 0, "depth": 0, "health": 0, "audio": 0}
+        self.counts = {"imu": 0, "ar_pose": 0, "rgb": 0, "depth": 0, "health": 0, "audio": 0, "gps": 0, "baro": 0}
 
         self._decoder = None
         self._video_n = 0
@@ -166,6 +168,7 @@ class RerunSink:
         self._thermal: int | None = None
         self._low_power: bool | None = None
         self._battery_state: int | None = None
+        self._focus_mode: str | None = None
         self._last_t: float = 0.0
         self._traj: list[list[float]] = []
         self._traj_last_t = -1.0
@@ -217,6 +220,10 @@ class RerunSink:
             self._health(sample)
         elif isinstance(sample, pb.AudioChunk):
             self._audio(sample)
+        elif isinstance(sample, pb.LocationSample):
+            self._location(sample)
+        elif isinstance(sample, pb.BarometerSample):
+            self._barometer(sample)
         elif isinstance(sample, pb.Gap):
             self._event(f"gap on {sample.header.stream_id}: {sample.reason or 'stream restarted'}", "WARN")
         elif isinstance(sample, pb.ConfigChanged):
@@ -440,6 +447,23 @@ class RerunSink:
         self.counts["audio"] += 1
         self._scalars("audio/level", level_dbfs(s), ["audio level (dBFS)"])
 
+    def _location(self, s: pb.LocationSample) -> None:
+        self.counts["gps"] += 1
+        if s.HasField("altitude_m"):
+            self._scalars("gps/altitude", float(s.altitude_m), ["altitude MSL (m)"])
+        if s.HasField("speed_mps"):
+            self._scalars("gps/speed", float(s.speed_mps), ["speed (m/s)"])
+        self._scalars("gps/accuracy", float(s.horizontal_accuracy_m), ["horizontal accuracy (m)"])
+        geo = getattr(self.rr, "GeoPoints", None)   # rerun >= 0.20
+        if geo is not None:
+            radius = self.rr.Radius.ui_points(6.0) if hasattr(self.rr, "Radius") else None
+            self._log(f"map/{self.name}/gps", geo(lat_lon=[[s.latitude_deg, s.longitude_deg]], radii=radius, colors=[[80, 200, 255]]))
+
+    def _barometer(self, s: pb.BarometerSample) -> None:
+        self.counts["baro"] += 1
+        self._scalars("baro/pressure", float(s.pressure_pa) / 100.0, ["pressure (hPa)"])
+        self._scalars("baro/relative_altitude", float(s.relative_altitude_m), ["relative altitude (m)"])
+
     def _health(self, s: pb.DeviceHealth) -> None:
         self.counts["health"] += 1
         self._scalars("health/thermal", float(s.thermal), ["thermal (1 nominal … 4 critical)"])
@@ -447,6 +471,11 @@ class RerunSink:
         self._scalars("health/rates", [s.pose_hz, s.imu_hz, s.video_fps, s.depth_hz, s.audio_hz],
                       ["pose Hz", "imu Hz", "video fps", "depth Hz", "audio chunks/s"])
         self._scalars("health/video_kbps", float(s.video_kbps), ["video kbps"])
+        if s.HasField("camera"):  # v8: the camera's actual state read back from the device
+            self._scalars("health/lens_position", float(s.camera.lens_position), ["lens position (0 near … 1 far)"])
+            if s.camera.focus_mode != self._focus_mode:
+                self._event(f"focus {s.camera.focus_mode} (lens {s.camera.lens_position:.2f})", "INFO")
+                self._focus_mode = s.camera.focus_mode
         if s.thermal != self._thermal:
             name = pb.DeviceHealth.Thermal.Name(s.thermal).removeprefix("THERMAL_").lower()
             self._event(f"thermal {name}", "INFO" if s.thermal <= pb.DeviceHealth.THERMAL_FAIR else "WARN")
@@ -489,6 +518,9 @@ def blueprint(rr, names: list[str]):
             *[rrb.TimeSeriesView(origin=f"plots/{n}/health", name=f"{n} health") for n in names],
             *[rrb.TimeSeriesView(origin=f"plots/{n}/pose", name=f"{n} tracking") for n in names],
             *[rrb.TimeSeriesView(origin=f"plots/{n}/audio", name=f"{n} audio") for n in names],
+            *[rrb.TimeSeriesView(origin=f"plots/{n}/baro", name=f"{n} barometer") for n in names],
+            *[rrb.TimeSeriesView(origin=f"plots/{n}/gps", name=f"{n} GPS") for n in names],
+            *([rrb.MapView(origin="map", name="map")] if hasattr(rrb, "MapView") else []),
         ),
         rrb.TextLogView(origin="events", name="events"),
         row_shares=[3, 2, 1],

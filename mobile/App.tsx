@@ -5,6 +5,7 @@ import { Platform, Pressable, ScrollView, Switch, Text, TextInput, View, useWind
 import { MuninnCore } from "./modules/muninn-core/src";
 import { BlackOverlay, useBlackScreen } from "./src/ui/BlackScreen";
 import { FullscreenPreview, Preview, previewAspect } from "./src/ui/Preview";
+import { usePreviewIdle } from "./src/ui/PreviewIdle";
 import { Button, Card, Chip, ParamControl, Row, Stat } from "./src/ui/components";
 import { Icon } from "./src/ui/Icon";
 import { RemoteSheet } from "./src/ui/RemoteSheet";
@@ -22,12 +23,7 @@ export default function App() {
   const [lang, langOverride, setLang] = useLang();
   const { scheme, C, S } = useTheme();
   const [showPreview, setShowPreview] = useState(true);
-  useEffect(() => { MuninnCore.setPreview(true); }, []);
-  const togglePreview = () => {
-    const next = !showPreview;
-    setShowPreview(next);
-    MuninnCore.setPreview(next);
-  };
+  const togglePreview = () => setShowPreview((v) => !v);
   const [profileName, setProfileName] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
   const [remoteOpen, setRemoteOpen] = useState(false);
@@ -38,7 +34,18 @@ export default function App() {
     try { MuninnCore.setPreference("previewBox", next ? "compact" : "tall"); } catch { /* ignore */ }
   };
   const black = useBlackScreen(config?.session?.black_screen === true,
-    (v) => applyPatch({ session: { black_screen: v } }));
+    (v) => applyPatch({ session: { black_screen: v } }), fullscreen || remoteOpen);
+  // The preview is live only while someone can see it: not under the black screen and
+  // not after a long time without a touch. Without a capture session the native side
+  // then stops the camera (and ARCore / ARKit); during a session it only stops drawing
+  // the preview, and the streams go on untouched.
+  const idle = usePreviewIdle(showPreview && status !== null && !status.sessionRunning);
+  const previewLive = showPreview && !black.dimmed && !idle.paused;
+  useEffect(() => { MuninnCore.setPreview(previewLive); }, [previewLive]);
+  // Android keeps the native view mounted while the preview is not live: taking a Camera2
+  // output away restarts the capture session, which would interrupt the video stream.
+  // The view simply gets no frames. iOS can drop the view at any time.
+  const previewVideo = previewLive || Platform.OS === "android";
   const { width: winW, height: winH } = useWindowDimensions();
   const landscape = winW > winH;
   // Safe area by hand: in landscape UIKit insets both sides by the island depth, which
@@ -62,12 +69,14 @@ export default function App() {
     : status?.server === "failed" ? t("net.error") : status?.server === "starting" ? t("starting") : status?.server === "stopped" ? t("stopped") : "…";
   const trackColor = status?.tracking === "normal" ? C.ok : status?.tracking === "limited" ? C.warn : C.muted;
   const camera = status?.mode === "camera";
+  // Front TrueDepth depth (iOS): camera mode with the front lens. Android has no such sensor.
+  const frontDepth = camera && info.platform === "ios" && config?.streams.rgb?.params["lens"] === "front";
 
   return (
     <View style={[S.container, { paddingTop: sa.top, paddingBottom: sa.bottom, paddingLeft: padLeft, paddingRight: padRight }]}>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} hidden={black.dimmed} />
       <BlackOverlay visible={black.dimmed} onTap={black.touch} />
-      <View style={{ flex: 1, flexDirection: landscape ? "row" : "column" }} onTouchStart={black.touch}>
+      <View style={{ flex: 1, flexDirection: landscape ? "row" : "column" }} onTouchStart={() => { black.touch(); idle.activity(); }}>
       <View style={[S.pinned, landscape ? { width: previewW + 32 } : null]}>
         <View style={S.header}>
           <Wordmark height={26} />
@@ -86,15 +95,15 @@ export default function App() {
           </View>
         </View>
 
-        {/* Android keeps the preview mounted under the black overlay: removing a Camera2
-            output restarts the capture session, which would interrupt the video stream. */}
         {showPreview && !fullscreen && (!black.dimmed || Platform.OS === "android") ? (
           <Preview status={status} landscape={landscape} width={previewW} height={previewH} onFullscreen={() => setFullscreen(true)}
-            compact={compact} onToggleCompact={landscape ? undefined : toggleCompact} />
+            compact={compact} onToggleCompact={landscape ? undefined : toggleCompact}
+            video={previewVideo} paused={idle.paused} onResume={idle.activity} />
         ) : null}
       </View>
 
-      <FullscreenPreview status={status} visible={fullscreen} onClose={() => setFullscreen(false)} />
+      <FullscreenPreview status={status} visible={fullscreen} onClose={() => setFullscreen(false)}
+        video={previewVideo} paused={!previewLive} />
       <RemoteSheet status={status} visible={remoteOpen} onClose={() => setRemoteOpen(false)} />
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={S.scroll} keyboardShouldPersistTaps="handled">
@@ -107,8 +116,10 @@ export default function App() {
             {!camera ? <Stat label={t("pose")} value={status?.poseHz.toFixed(1) ?? 0} unit="Hz" /> : null}
             <Stat label={t("imu")} value={status?.imuHz.toFixed(1) ?? 0} unit="Hz" />
             <Stat label={t("video")} value={status?.videoHz.toFixed(1) ?? 0} unit={`fps · ${((status?.videoKbps ?? 0) / 1000).toFixed(1)} Mbps`} />
-            {(info.hasLidar || config?.streams.depth) && !camera ? <Stat label={t("depth")} value={status?.depthHz.toFixed(1) ?? 0} unit="Hz" /> : null}
+            {(info.hasLidar || config?.streams.depth) && (!camera || frontDepth) ? <Stat label={t("depth")} value={status?.depthHz.toFixed(1) ?? 0} unit="Hz" /> : null}
             {config?.streams.audio?.enabled ? <Stat label={t("audio")} value={status?.audioHz.toFixed(1) ?? 0} unit="Hz" /> : null}
+            {config?.streams.gps?.enabled ? <Stat label={t("gps")} value={status?.gpsHz?.toFixed(1) ?? 0} unit="Hz" /> : null}
+            {config?.streams.baro?.enabled ? <Stat label={t("baro")} value={status?.baroHz?.toFixed(1) ?? 0} unit="Hz" /> : null}
             <Stat label={t("encoder.drops")} value={status?.encoderDropped ?? 0} color={status?.encoderDropped ? C.warnText : undefined} />
           </View>
           {status?.recording ? (
@@ -177,7 +188,8 @@ export default function App() {
             ))}
             {caps.streams.map((st) => {
               const sc = config.streams[st.streamId];
-              const relevant = !(camera && (st.streamId === "ar_pose" || st.streamId === "depth"));
+              // Camera mode has no pose; its only depth is the front TrueDepth camera (iOS, front lens).
+              const relevant = !(camera && (st.streamId === "ar_pose" || (st.streamId === "depth" && !frontDepth)));
               if (!relevant) return null;
               return (
                 <View key={st.streamId} style={S.streamBlock}>

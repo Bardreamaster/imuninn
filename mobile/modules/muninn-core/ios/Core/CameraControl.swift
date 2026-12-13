@@ -186,3 +186,81 @@ public enum CameraControl {
     }
   }
 }
+
+// MARK: read-back (DeviceHealth.camera, v8; StatusEvent.camera)
+
+public extension CameraControl {
+  /// What the device is actually doing right now, which may differ from the requested rgb.*
+  /// settings (ARKit can override focus; auto modes move the values).
+  static func readState(_ d: AVCaptureDevice, connection: AVCaptureConnection? = nil) -> MnCameraState {
+    var c = MnCameraState()
+    switch d.focusMode {
+    case .continuousAutoFocus: c.focusMode = "continuous_auto"
+    case .autoFocus: c.focusMode = "auto"
+    case .locked: c.focusMode = "locked"
+    @unknown default: c.focusMode = "unknown"
+    }
+    c.lensPosition = d.lensPosition
+    c.adjustingFocus = d.isAdjustingFocus
+    c.iso = d.iso
+    c.exposureMs = CMTimeGetSeconds(d.exposureDuration) * 1000
+    switch d.exposureMode {
+    case .continuousAutoExposure: c.exposureMode = "continuous_auto"
+    case .autoExpose: c.exposureMode = "auto"
+    case .locked: c.exposureMode = "locked"
+    case .custom: c.exposureMode = "custom"
+    @unknown default: c.exposureMode = "unknown"
+    }
+    switch d.whiteBalanceMode {
+    case .continuousAutoWhiteBalance: c.wbMode = "continuous_auto"
+    case .autoWhiteBalance: c.wbMode = "auto"
+    case .locked: c.wbMode = "locked"
+    @unknown default: c.wbMode = "unknown"
+    }
+    // temperatureAndTintValues(for:) raises on gains outside [1, maxWhiteBalanceGain].
+    var g = d.deviceWhiteBalanceGains
+    let maxG = d.maxWhiteBalanceGain
+    g.redGain = min(max(g.redGain, 1), maxG)
+    g.greenGain = min(max(g.greenGain, 1), maxG)
+    g.blueGain = min(max(g.blueGain, 1), maxG)
+    let tt = d.temperatureAndTintValues(for: g)
+    c.wbTemperatureK = tt.temperature.isFinite ? tt.temperature : 0
+    c.wbTint = tt.tint.isFinite ? tt.tint : 0
+    c.exposureBias = d.exposureTargetBias
+    c.zoom = Double(d.videoZoomFactor)
+    c.torch = d.hasTorch && d.isTorchActive
+    c.hdr = d.activeFormat.isVideoHDRSupported && d.isVideoHDREnabled
+    c.lowLightBoost = d.isLowLightBoostSupported && d.isLowLightBoostEnabled
+    if let conn = connection, conn.isVideoStabilizationSupported {
+      switch conn.activeVideoStabilizationMode {
+      case .off: c.stabilization = "off"
+      case .standard: c.stabilization = "standard"
+      case .cinematic, .cinematicExtended: c.stabilization = "cinematic"
+      case .auto: c.stabilization = "auto"
+      default: c.stabilization = "other"
+      }
+    }
+    return c
+  }
+}
+
+/// Plain dictionary for the JS StatusEvent (same fields as MnCameraState, camelCase).
+public func cameraStateDict(_ c: MnCameraState) -> [String: Any] {
+  [
+    "focusMode": c.focusMode,
+    "lensPosition": c.lensPosition,
+    "adjustingFocus": c.adjustingFocus,
+    "iso": c.iso,
+    "exposureMs": c.exposureMs,
+    "exposureMode": c.exposureMode,
+    "wbMode": c.wbMode,
+    "wbTemperatureK": c.wbTemperatureK,
+    "wbTint": c.wbTint,
+    "exposureBias": c.exposureBias,
+    "zoom": c.zoom,
+    "torch": c.torch,
+    "hdr": c.hdr,
+    "lowLightBoost": c.lowLightBoost,
+    "stabilization": c.stabilization,
+  ]
+}

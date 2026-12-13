@@ -1,4 +1,4 @@
-// ARCore world-tracking source (§5.2): pose + intrinsics every frame, the camera image for
+// ARCore world-tracking source (§5.2): pose + intrinsics for every tracked frame, the camera image for
 // the encoder and the preview, and depth from the ARCore Depth API. Port of
 // ios/Core/ArSource.swift.
 //
@@ -120,6 +120,12 @@ class ArSource(private val ctx: Context) {
   var onError: ((String) -> Unit)? = null
   /** Whether anyone wants video right now; drawing into the encoder is skipped otherwise. */
   var wantVideo: (() -> Boolean)? = null
+  /**
+   * Nobody is looking at the preview (black screen): the preview surface stays attached but
+   * is not drawn into, so the window is not redrawn and composited for every camera frame.
+   * Tracking and the encoder go on; clearing the flag shows the next frame.
+   */
+  @Volatile var previewPaused = false
 
   private var seq = 0L
   private var depthEnabled = false
@@ -344,24 +350,25 @@ class ArSource(private val ctx: Context) {
     val k = CameraIntrinsics(dims[0], dims[1], f[0].toDouble(), f[1].toDouble(), pp[0].toDouble(), pp[1].toDouble())
     intrinsics = k
 
-    val pose = cam.pose
-    onPose?.invoke(PoseSample.newBuilder()
-      .setHeader(Header.newBuilder().setStreamId(POSE_STREAM_ID).setSeq(seq++).setDeviceTimeNs(timeNs))
-      .setPosition(Vec3.newBuilder().setX(pose.tx().toDouble()).setY(pose.ty().toDouble()).setZ(pose.tz().toDouble()))
-      .setOrientation(Quat.newBuilder().setX(pose.qx().toDouble()).setY(pose.qy().toDouble()).setZ(pose.qz().toDouble()).setW(pose.qw().toDouble()))
-      .setTracking(when (cam.trackingState) {
-        TrackingState.TRACKING -> io.imuninn.proto.TrackingState.TRACKING_STATE_NORMAL
-        TrackingState.PAUSED -> io.imuninn.proto.TrackingState.TRACKING_STATE_LIMITED
-        else -> io.imuninn.proto.TrackingState.TRACKING_STATE_NOT_AVAILABLE
-      })
-      .setIntrinsics(Intrinsics.newBuilder().setWidth(k.width).setHeight(k.height).setFx(k.fx).setFy(k.fy).setCx(k.cx).setCy(k.cy))
-      .build())
+    // ARCore has a pose only while it is TRACKING. In PAUSED, Camera.getPose() is the last pose
+    // it had, or the origin before the first fix: not a measurement, so no PoseSample is sent.
+    // `tracking` ("limited") still reaches the phone UI and SessionState.tracking.
+    if (cam.trackingState == TrackingState.TRACKING) {
+      val pose = cam.pose
+      onPose?.invoke(PoseSample.newBuilder()
+        .setHeader(Header.newBuilder().setStreamId(POSE_STREAM_ID).setSeq(seq++).setDeviceTimeNs(timeNs))
+        .setPosition(Vec3.newBuilder().setX(pose.tx().toDouble()).setY(pose.ty().toDouble()).setZ(pose.tz().toDouble()))
+        .setOrientation(Quat.newBuilder().setX(pose.qx().toDouble()).setY(pose.qy().toDouble()).setZ(pose.qz().toDouble()).setW(pose.qw().toDouble()))
+        .setTracking(io.imuninn.proto.TrackingState.TRACKING_STATE_NORMAL)
+        .setIntrinsics(Intrinsics.newBuilder().setWidth(k.width).setHeight(k.height).setFx(k.fx).setFy(k.fy).setCx(k.cx).setCy(k.cy))
+        .build())
+    }
 
     if (texCoords == null) texCoords = textureCoordinates(frame)
     if (encoderSurface != EGL14.EGL_NO_SURFACE && wantVideo?.invoke() != false) {
       if (!draw(encoderSurface, timeNs)) { Log.w(TAG, "encoder surface lost"); encoderSurface = destroy(encoderSurface) }
     }
-    if (previewSurface != EGL14.EGL_NO_SURFACE) {
+    if (previewSurface != EGL14.EGL_NO_SURFACE && !previewPaused) {
       if (!draw(previewSurface, 0)) previewSurface = destroy(previewSurface)
     }
     if (depthEnabled) depth(frame, timeNs)

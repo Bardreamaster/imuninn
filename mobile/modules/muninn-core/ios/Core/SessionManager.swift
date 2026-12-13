@@ -35,6 +35,8 @@ public struct Status {
   public var imuHz: Double = 0
   public var depthHz: Double = 0
   public var audioHz: Double = 0
+  public var gpsHz: Double = 0
+  public var baroHz: Double = 0
   public var videoHz: Double = 0
   public var videoKbps: Double = 0
   public var encoderDropped: UInt64 = 0
@@ -48,6 +50,7 @@ public struct Status {
   public var recordingFile: String = ""
   public var recordingBytes: UInt64 = 0
   public var lastError: String = ""
+  public var camera: MnCameraState? = nil   // active capture device read back; nil when no camera runs
 }
 
 public extension Notification.Name {
@@ -66,6 +69,8 @@ public final class SessionManager {
   public let camera = CameraSource()
   public let imu = ImuSource()
   public let audio = AudioSource()
+  public let location = LocationSource()
+  public let baro = BarometerSource()
   public let encoder = VideoEncoder()
   public let config: ConfigStore
 
@@ -86,6 +91,8 @@ public final class SessionManager {
   private var videoCounter = RateCounter()
   private var depthCounter = RateCounter()
   private var audioCounter = RateCounter()
+  private var gpsCounter = RateCounter()
+  private var baroCounter = RateCounter()
   private var depthSeq: UInt64 = 0
   private var depthFrameIndex: UInt64 = 0
   private var videoBytes = ByteRate()
@@ -101,6 +108,10 @@ public final class SessionManager {
   }
   /// Snapshot of clients for the hot data path (avoids locking the control queue).
   private var clientList: [Client] = []
+  /// Last SessionState broadcast, counters zeroed: a change in anything else triggers a new one (v8).
+  private var lastSessionState: MnSessionState? = nil
+  /// Reads recordings for ReadRecording off the session queue.
+  private let fileReadQueue = DispatchQueue(label: "imuninn.recordings.read", qos: .utility)
 
   public var onStatus: ((Status) -> Void)?
   public var onConfigChanged: ((MnDeviceConfig) -> Void)?
@@ -112,8 +123,11 @@ public final class SessionManager {
     env.lenses = Lens.available().map { $0.rawValue }
     for l in Lens.available() { env.cameraFormats[l.rawValue] = CameraSource.formats(for: l) }
     env.imuAvailable = imu.available
-    env.depthAvailable = ArSource.depthSupported
+    // LiDAR scene depth (AR mode) or the front TrueDepth camera (camera mode, front lens; v9).
+    env.depthAvailable = ArSource.depthSupported || CameraSource.trueDepthSupported
     env.audioAvailable = AudioSource.available
+    env.locationAvailable = true
+    env.barometerAvailable = BarometerSource.available
     env.camera = CameraRanges.probe(AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back))
     config = ConfigStore(env: env)
 
@@ -126,10 +140,19 @@ public final class SessionManager {
     ar.onImage = { [weak self] pb, t, k in self?.handleImage(pb, t, k) }
     ar.onDepth = { [weak self] d, c, t, k, res in self?.publishDepth(d, c, t, k, res) }
     camera.onFrame = { [weak self] f in self?.handleImage(f.pixelBuffer, f.timeSeconds, f.intrinsics) }
+    camera.onDepth = { [weak self] d in
+      self?.publishDepth(d.depthMap, nil, d.timeSeconds, d.intrinsics, d.referenceSize, camera: "front", mirrored: d.mirrored)
+    }
+    camera.onError = { [weak self] e in self?.queue.async { self?.lastError = e } }
     imu.onSample = { [weak self] s in self?.publishImu(s) }
     encoder.onFrame = { [weak self] f in self?.publishVideo(f) }
     audio.onChunk = { [weak self] c in self?.publishAudio(c) }
     audio.onError = { [weak self] e in self?.queue.async { self?.lastError = e } }
+    location.onSample = { [weak self] s in self?.publishLocation(s) }
+    location.onError = { [weak self] e in self?.queue.async { self?.lastError = e } }
+    baro.onSample = { [weak self] s in self?.publishBarometer(s) }
+    baro.onError = { [weak self] e in self?.queue.async { self?.lastError = e } }
+    ar.onError = { [weak self] e in self?.queue.async { self?.lastError = e } }
     startStatusTimer()
     observeAppLifecycle()
   }
@@ -145,7 +168,7 @@ public final class SessionManager {
         guard let self else { return }
         self.resumeSessionOnForeground = self.sessionRunning
         // iOS stops the camera anyway; stop cleanly so nothing is half-alive when we come back.
-        self.ar.stop(); self.camera.stop(); self.imu.stop(); self.audio.stop()
+        self.ar.stop(); self.camera.stop(); self.imu.stop(); self.audio.stop(); self.location.stop(); self.baro.stop()
         // Free the ports: a suspended app keeps them bound, which blocks another copy of
         // the app (App Store + dev build on one phone). Foreground rebuilds both anyway.
         self.control.stop()
@@ -290,6 +313,11 @@ public final class SessionManager {
       reply.welcome.protocolVersion = protocolVersion
       reply.welcome.tcpPort = UInt32(data.port)
       reply.welcome.clientID = c.id
+      control.send(reply, to: c)
+      var st = MnControlMessage()
+      st.sessionState = sessionStateProto()
+      control.send(st, to: c)   // v8: current session state right after Welcome
+      return
     case .getCapabilities?:
       reply.capabilities = config.capabilities(device: deviceInfoProto())
     case .getConfig?:
@@ -315,13 +343,64 @@ public final class SessionManager {
       if c.subscribed.contains("rgb") { encoder.requestKeyframe() }
       return
     case .sessionControl(let sc)?:
-      switch sc.action {
-      case .start: startSession()
-      case .stop: stopSession()
-      case .startRecording: startRecording()
-      case .stopRecording: stopRecording()
-      default: break
+      // v8: acknowledged with the resulting SessionState, or an Error. Refused while another
+      // client holds the write lease (a free lease is not taken: start/stop is not a config write).
+      if let w = writerId, w != c.id {
+        reply.error.code = 409
+        reply.error.message = "session control refused: write lease held by \(writerName)"
+        break
       }
+      switch sc.action {
+      case .start: doStartSession()
+      case .stop: doStopSession()
+      case .startRecording:
+        if !doStartRecording() {
+          reply.error.code = 500
+          reply.error.message = "cannot create the recording file"
+          break
+        }
+      case .stopRecording: file.stop()
+      default:
+        reply.error.code = 400
+        reply.error.message = "unknown session action"
+      }
+      if reply.body == nil { reply.sessionState = sessionStateProto() }
+    case .listProfiles?:
+      reply.profileList.names = ProfileStore.list()
+    case .saveProfile(let r)?:
+      guard checkProfileRequest(c, r.name, &reply) else { break }
+      do {
+        try ProfileStore.save(config.snapshot(), as: r.name)
+        reply.profileList.names = ProfileStore.list()
+      } catch {
+        reply.error.code = 500; reply.error.message = "cannot save profile: \(error.localizedDescription)"
+      }
+    case .applyProfile(let r)?:
+      guard checkProfileRequest(c, r.name, &reply) else { break }
+      guard let patch = try? ProfileStore.load(r.name) else {
+        reply.error.code = 404; reply.error.message = "no profile named \(r.name)"
+        break
+      }
+      var req = MnSetConfig()
+      req.patch = patch
+      req.baseConfigVersion = 0
+      let update = config.apply(req)
+      reply.configResult = update.result
+      control.send(reply, to: c)
+      if !update.changes.isEmpty {
+        remoteControlled = true
+        applyChanges(update)
+        broadcastConfig()
+      }
+      return
+    case .deleteProfile(let r)?:
+      guard checkProfileRequest(c, r.name, &reply) else { break }
+      ProfileStore.delete(r.name)
+      reply.profileList.names = ProfileStore.list()
+    case .listRecordings?:
+      reply.recordingList.files = recordingInfos()
+    case .readRecording(let r)?:
+      readRecording(r, reply: reply, to: c)
       return
     case .timeSyncPing(let ping)?:
       let now = deviceTimeNs(fromSeconds: CACurrentMediaTime())
@@ -350,18 +429,18 @@ public final class SessionManager {
 
   // MARK: session
 
-  public func startSession() {
-    queue.async {
-      self.sessionRunning = true
-      self.restartSources()
-    }
+  public func startSession() { queue.async { self.doStartSession() } }
+  public func stopSession() { queue.async { self.doStopSession() } }
+
+  private func doStartSession() {
+    sessionRunning = true
+    lastError = ""   // errors from an earlier run would otherwise stay on screen and in SessionState
+    restartSources()
   }
 
-  public func stopSession() {
-    queue.async {
-      self.sessionRunning = false
-      if self.previewEnabled { self.restartSources() } else { self.ar.stop(); self.camera.stop(); self.imu.stop(); self.audio.stop() }
-    }
+  private func doStopSession() {
+    sessionRunning = false
+    if previewEnabled { restartSources() } else { ar.stop(); camera.stop(); imu.stop(); audio.stop(); location.stop(); baro.stop() }
   }
 
   /// Preview-only: run the camera so the phone shows a picture, send nothing (§4.4).
@@ -373,7 +452,7 @@ public final class SessionManager {
   }
 
   private func restartSources() {
-    ar.stop(); camera.stop(); imu.stop(); audio.stop()
+    ar.stop(); camera.stop(); imu.stop(); audio.stop(); location.stop(); baro.stop()
     guard sessionRunning || previewEnabled else { return }
     encoder.setBitrate(config.int("rgb", "bitrate_kbps") * 1000)
     encoder.setKeyframeInterval(max(1, config.int("rgb", "keyframe_interval")))
@@ -381,7 +460,8 @@ public final class SessionManager {
     videoLens = ("back_wide", false)
     if isCameraMode {
       let lens = Lens(rawValue: config.string("rgb", "lens")) ?? .wide
-      camera.start(lens: lens, formatId: config.string("rgb", "camera_format"), camera: config.cameraSettings())
+      camera.start(lens: lens, formatId: config.string("rgb", "camera_format"), camera: config.cameraSettings(),
+                   depth: config.isEnabled("depth"), filteredDepth: config.bool("depth", "smoothed"))
       videoLens = (Self.wireCamera(camera.lens), camera.mirrored)
     } else if config.isEnabled("ar_pose") || config.isEnabled("rgb"), ArSource.supported {
       ar.start(
@@ -395,6 +475,8 @@ public final class SessionManager {
       imu.start(rateHz: max(10, config.int("imu", "rate_hz")), raw: config.bool("imu", "raw"))
     }
     restartAudio()
+    restartLocation()
+    restartBarometer()
     // Preview views re-layout for the (possibly new) format.
     NotificationCenter.default.post(name: .muninnModeChanged, object: nil)
   }
@@ -405,6 +487,22 @@ public final class SessionManager {
     audio.stop()
     if sessionRunning, config.isEnabled(AudioSource.streamId), AudioSource.available {
       audio.start(config.audioSettings())
+    }
+  }
+
+  /// Location and barometer follow the same rule as the microphone: only while capturing, and
+  /// each restarts on its own.
+  private func restartLocation() {
+    location.stop()
+    if sessionRunning, config.isEnabled(LocationSource.streamId) {
+      location.start(accuracy: config.string(LocationSource.streamId, "accuracy"))
+    }
+  }
+
+  private func restartBarometer() {
+    baro.stop()
+    if sessionRunning, config.isEnabled(BarometerSource.streamId), BarometerSource.available {
+      baro.start()
     }
   }
 
@@ -438,6 +536,8 @@ public final class SessionManager {
       case ("imu", "rate_hz"): imu.setRate(Int(c.value.i))
       case ("imu", "raw"), ("imu", "enabled"), ("ar_pose", "enabled"), ("rgb", "enabled"), ("depth", "enabled"): restartSources()
       case ("audio", _): restartAudio()
+      case ("gps", _): restartLocation()
+      case ("baro", _): restartBarometer()
       case ("rgb", "bitrate_kbps"): encoder.setBitrate(Int(c.value.i) * 1000)
       case ("rgb", let key) where key != "keyframe_interval" && key != "lens" && key != "camera_format":
         let s = config.cameraSettings()
@@ -457,11 +557,15 @@ public final class SessionManager {
 
   // MARK: recording
 
-  public func startRecording() {
-    queue.async {
-      self.file.start()
-      self.encoder.requestKeyframe()
+  public func startRecording() { queue.async { _ = self.doStartRecording() } }
+
+  private func doStartRecording() -> Bool {
+    guard file.start() != nil else {
+      lastError = "cannot create the recording file"
+      return false
     }
+    encoder.requestKeyframe()
+    return true
   }
 
   public func stopRecording() {
@@ -512,6 +616,28 @@ public final class SessionManager {
     if file.isRecording { file.write(d) }
   }
 
+  private func publishLocation(_ s: MnLocationSample) {
+    gpsCounter.tick()
+    guard sessionRunning else { return }
+    var s = s
+    stamp(&s.header)
+    var d = MnDataMessage()
+    d.location = s
+    for c in clientList where c.subscribed.contains(LocationSource.streamId) { c.sendSample(d) }
+    if file.isRecording { file.write(d) }
+  }
+
+  private func publishBarometer(_ s: MnBarometerSample) {
+    baroCounter.tick()
+    guard sessionRunning else { return }
+    var s = s
+    stamp(&s.header)
+    var d = MnDataMessage()
+    d.barometer = s
+    for c in clientList where c.subscribed.contains(BarometerSource.streamId) { c.sendSample(d) }
+    if file.isRecording { file.write(d) }
+  }
+
   private func handleImage(_ pb: CVPixelBuffer, _ t: Double, _ k: simd_float3x3?) {
     guard sessionRunning, config.isEnabled("rgb") else { return }
     let wanted = file.isRecording || clientList.contains { $0.subscribed.contains("rgb") && $0.hasFrameSink }
@@ -520,7 +646,10 @@ public final class SessionManager {
     encoder.encode(pb, timeSeconds: t)
   }
 
-  private func publishDepth(_ depth: CVPixelBuffer, _ conf: CVPixelBuffer?, _ t: Double, _ k: simd_float3x3, _ imageRes: CGSize) {
+  /// `camera` / `mirrored`: DepthFrame fields (v7). ARKit scene depth is registered to the AR (main)
+  /// camera image; TrueDepth depth (v9) to the front camera image.
+  private func publishDepth(_ depth: CVPixelBuffer, _ conf: CVPixelBuffer?, _ t: Double, _ k: simd_float3x3, _ imageRes: CGSize,
+                            camera: String = "back_wide", mirrored: Bool = false) {
     guard sessionRunning else { return }
     depthFrameIndex &+= 1
     let divisor = max(1, config.int("depth", "rate_divisor"))
@@ -546,7 +675,8 @@ public final class SessionManager {
     d.intrinsics.fx = Double(k.columns.0.x) * sx; d.intrinsics.fy = Double(k.columns.1.y) * sy
     d.intrinsics.cx = Double(k.columns.2.x) * sx; d.intrinsics.cy = Double(k.columns.2.y) * sy
     d.rotationDeg = 90
-    d.camera = "back_wide"   // ARKit scene depth is registered to the AR (main) camera image
+    d.camera = camera
+    d.mirrored = mirrored
     var m = MnDataMessage()
     m.depth = d
     for c in clientList where c.subscribed.contains("depth") {
@@ -630,6 +760,8 @@ public final class SessionManager {
     s.videoHz = videoCounter.rate()
     s.depthHz = depthCounter.rate()
     s.audioHz = audioCounter.rate()
+    s.gpsHz = gpsCounter.rate()
+    s.baroHz = baroCounter.rate()
     s.videoKbps = videoBytes.kbps()
     s.encoderDropped = encoder.dropped
     s.configVersion = config.snapshot().configVersion
@@ -642,7 +774,9 @@ public final class SessionManager {
     s.recordingFile = file.url?.lastPathComponent ?? ""
     s.recordingBytes = file.bytes
     s.lastError = lastError
+    s.camera = activeCameraState()
     onStatus?(s)
+    broadcastSessionStateIfChanged()
   }
 
   private func publishHealth() {
@@ -675,13 +809,145 @@ public final class SessionManager {
     h.videoKbps = videoBytes.peek()
     h.encoderDropped = encoder.dropped
     h.uptimeS = CACurrentMediaTime() - startTime
+    if let c = activeCameraState() { h.camera = c }
+    h.session = sessionStateProto()
     var d = MnDataMessage()
     d.health = h
     for c in clientList where c.subscribed.contains("health") { c.sendSample(d) }
     if file.isRecording { file.write(d) }
   }
 
+  // MARK: session state, profiles, recordings for PCs (v8)
+
+  private func sessionStateProto() -> MnSessionState {
+    var st = MnSessionState()
+    st.sessionRunning = sessionRunning
+    st.previewing = previewEnabled || sessionRunning
+    st.mode = isCameraMode ? "camera" : "ar"
+    if isCameraMode {
+      st.tracking = .notAvailable
+    } else {
+      switch ar.trackingState {
+      case .normal: st.tracking = .normal
+      case .limited: st.tracking = .limited
+      case .notAvailable: st.tracking = .notAvailable
+      }
+    }
+    st.recording = file.isRecording
+    st.recordingFile = file.url?.lastPathComponent ?? ""
+    st.recordingBytes = file.bytes
+    st.lastError = lastError
+    st.serverError = control.lastError
+    st.writer = writerName
+    st.remoteControlled = remoteControlled
+    st.blackScreen = config.sessionBool("black_screen")
+    st.clients = clientList.sorted { $0.id < $1.id }.map { c in
+      var cs = MnClientState()
+      cs.id = c.id
+      cs.name = c.label
+      cs.host = c.remoteHost.map { "\($0)" } ?? ""
+      cs.subscribed = Array(c.subscribed).sorted()
+      cs.udpDropped = c.udp.dropped
+      cs.tcpDropped = c.frameDropped
+      cs.writer = c.isWriter
+      return cs
+    }
+    return st
+  }
+
+  /// Broadcast SessionState when anything but the counters changed since the last broadcast.
+  private func broadcastSessionStateIfChanged() {
+    let st = sessionStateProto()
+    var key = st
+    key.recordingBytes = 0
+    for i in key.clients.indices { key.clients[i].udpDropped = 0; key.clients[i].tcpDropped = 0 }
+    guard key != lastSessionState else { return }
+    lastSessionState = key
+    var msg = MnControlMessage()
+    msg.sessionState = st
+    control.broadcast(msg)
+  }
+
+  /// Profile names are plain names; mutating requests need the write lease like SetConfig.
+  private func checkProfileRequest(_ c: Client, _ name: String, _ reply: inout MnControlMessage) -> Bool {
+    let trimmed = name.trimmingCharacters(in: .whitespaces)
+    if trimmed.isEmpty || name.contains("/") || name.contains("\\") || name.hasPrefix(".") {
+      reply.error.code = 400
+      reply.error.message = "invalid profile name"
+      return false
+    }
+    guard acquireLease(c) else {
+      reply.error.code = 409
+      reply.error.message = "config lease held by \(writerName)"
+      return false
+    }
+    return true
+  }
+
+  private func recordingInfos() -> [MnRecordingInfo] {
+    let active = file.isRecording ? file.url?.lastPathComponent : nil
+    return FileSink.recordings().map { r in
+      var i = MnRecordingInfo()
+      i.name = r.name
+      i.bytes = r.bytes
+      i.modifiedUnixMs = Int64((r.modified.timeIntervalSince1970 * 1000).rounded())
+      i.active = r.name == active
+      return i
+    }
+  }
+
+  /// One chunk of a recording. Names only (no paths); the file being written is refused.
+  private func readRecording(_ r: MnReadRecording, reply: MnControlMessage, to c: Client) {
+    var reply = reply
+    let listed = FileSink.recordings().contains { $0.name == r.name }
+    if r.name.isEmpty || r.name.contains("/") || r.name.contains("\\") || r.name.hasPrefix(".") || !listed {
+      reply.error.code = 404
+      reply.error.message = "no recording named \(r.name)"
+      control.send(reply, to: c)
+      return
+    }
+    if file.isRecording, file.url?.lastPathComponent == r.name {
+      reply.error.code = 409
+      reply.error.message = "\(r.name) is being recorded; stop recording first"
+      control.send(reply, to: c)
+      return
+    }
+    let url = FileSink.directory.appendingPathComponent(r.name)
+    let want = Int(r.length == 0 ? 256 * 1024 : min(r.length, 1024 * 1024))
+    let control = self.control
+    fileReadQueue.async {
+      var reply = reply
+      do {
+        let h = try FileHandle(forReadingFrom: url)
+        defer { try? h.close() }
+        let total = try h.seekToEnd()
+        let offset = min(r.offset, total)
+        try h.seek(toOffset: offset)
+        let data = try h.read(upToCount: want) ?? Data()
+        reply.recordingChunk.name = r.name
+        reply.recordingChunk.offset = offset
+        reply.recordingChunk.data = data
+        reply.recordingChunk.totalBytes = total
+        reply.recordingChunk.eof = offset + UInt64(data.count) >= total
+      } catch {
+        reply.error.code = 500
+        reply.error.message = "cannot read \(r.name): \(error.localizedDescription)"
+      }
+      control.send(reply, to: c)
+    }
+  }
+
   // MARK: helpers
+
+  /// Actual state of the capture device in use (ARKit's in AR mode, iOS 16+), nil when none runs.
+  private func activeCameraState() -> MnCameraState? {
+    if isCameraMode {
+      guard camera.running, let d = camera.captureDevice else { return nil }
+      return CameraControl.readState(d, connection: camera.videoConnection)
+    }
+    guard ar.running, let d = ar.captureDevice else { return nil }
+    return CameraControl.readState(d)
+  }
 
   private func deviceInfoProto() -> MnDeviceInfo {
     let d = DeviceInfo.current()

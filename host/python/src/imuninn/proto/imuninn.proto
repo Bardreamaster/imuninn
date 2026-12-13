@@ -2,7 +2,10 @@
 // (Swift / Kotlin / Python / C++). See protocol/README.md for channel layout,
 // versioning rules and coordinate conventions. Design doc: docs/iMuninn-设计文档.md §6.
 //
-// v7 (frame-convention metadata: DeviceInfo.frame_convention / ar_capture_device_type,
+// v9 (LocationSample, stream "gps"; BarometerSample, stream "baro"; depth from the front TrueDepth
+// camera in camera mode reuses DepthFrame with camera = "front";
+// v8: see the claude/ar-focus-state branch (session state, camera state, profiles, recordings);
+// v7: frame-convention metadata: DeviceInfo.frame_convention / ar_capture_device_type,
 // VideoFrame / DepthFrame camera + mirrored; data itself unchanged, still in native frames;
 // v6: AudioChunk, microphone stream "audio"; v5: Hello.data_transport, data over WebSocket for browsers;
 // v4: DeviceConfig.session_params). Every change to this file must bump PROTOCOL_VERSION in
@@ -118,6 +121,8 @@ enum StreamKind {
   STREAM_KIND_CONFIG = 5;   // config-change events (recorded as its own MCAP channel)
   STREAM_KIND_HEALTH = 6;   // DeviceHealth: thermal, battery, phone-side rates
   STREAM_KIND_AUDIO = 7;    // AudioChunk: microphone (v6)
+  STREAM_KIND_LOCATION = 8;   // LocationSample: GNSS / fused location (v9)
+  STREAM_KIND_BAROMETER = 9;  // BarometerSample: air pressure (v9)
 }
 
 message StreamDescriptor {
@@ -209,10 +214,22 @@ message ControlMessage {
     ConfigResult config_result = 25;
     ConfigChanged config_changed = 26;       // broadcast to all clients
     Subscribe subscribe = 30;
-    SessionControl session_control = 31;
+    SessionControl session_control = 31;     // answered with session_state, or error (v8)
+    SessionState session_state = 32;         // phone -> pc: reply, after Welcome, and broadcast on change (v8)
     TimeSyncPing time_sync_ping = 40;
     TimeSyncPong time_sync_pong = 41;
     Lease lease = 50;
+    // Phone-stored config profiles (v8). Save / apply / delete need the write lease, like SetConfig.
+    ListProfiles list_profiles = 60;         // -> profile_list
+    ProfileList profile_list = 61;
+    SaveProfile save_profile = 62;           // -> profile_list
+    ApplyProfile apply_profile = 63;         // -> config_result (+ ConfigChanged broadcast)
+    DeleteProfile delete_profile = 64;       // -> profile_list
+    // Local recordings on the phone (v8).
+    ListRecordings list_recordings = 70;     // -> recording_list
+    RecordingList recording_list = 71;
+    ReadRecording read_recording = 72;       // -> recording_chunk
+    RecordingChunk recording_chunk = 73;
     Error error = 90;
   }
 }
@@ -291,6 +308,68 @@ message SessionControl {
   Action action = 1;
 }
 
+// Everything the phone's own status screen shows that is not a stream (v8). Sent as the reply to
+// SessionControl (request_id echoed), once right after Welcome, and broadcast (request_id 0) to
+// every client whenever anything except the counters (recording_bytes, *_dropped) changes.
+// DeviceHealth.session carries a copy periodically, so the counters stay current too.
+message SessionState {
+  bool session_running = 1;         // capture session on (SessionControl START / phone button)
+  bool previewing = 2;              // camera running, for the phone preview or the session
+  string mode = 3;                  // "ar" | "camera"
+  TrackingState tracking = 4;       // AR tracking; NOT_AVAILABLE in camera mode
+  bool recording = 5;               // local recording on the phone
+  string recording_file = 6;        // file being (or last) recorded, name only; see ListRecordings
+  uint64 recording_bytes = 7;       // bytes written to recording_file so far
+  string last_error = 8;            // last source / capture error shown on the phone ("" none)
+  string server_error = 9;          // last control-server listener error ("" none)
+  string writer = 10;               // write-lease holder (client name); "" free
+  bool remote_controlled = 11;      // config last changed by a PC rather than the phone UI
+  repeated ClientState clients = 12;
+  bool black_screen = 13;           // session.black_screen in effect
+}
+
+message ClientState {
+  uint32 id = 1;                    // Welcome.client_id of that client
+  string name = 2;                  // Hello.client.name ("client-<id>" if empty)
+  string host = 3;                  // remote address as the phone sees it
+  repeated string subscribed = 4;   // stream ids
+  uint64 udp_dropped = 5;           // datagrams the phone could not send
+  uint64 tcp_dropped = 6;           // frames dropped on the TCP / WebSocket data channel
+  bool writer = 7;                  // holds the write lease
+}
+
+// Profiles are named DeviceConfig snapshots stored on the phone (the phone UI's profile list).
+// Names are plain names, no path; "/" is replaced by "_".
+message ListProfiles {}
+message ProfileList { repeated string names = 1; }      // sorted
+message SaveProfile { string name = 1; }                // saves the current config under `name` (overwrites)
+message ApplyProfile { string name = 1; }               // applies it like SetConfig (same per-field result)
+message DeleteProfile { string name = 1; }
+
+// Recordings are the phone's local captures (SessionControl START_RECORDING), length-prefixed
+// DataMessage streams ("<yyyyMMdd-HHmmss>.imuninn", `imuninn convert` makes MCAP).
+message ListRecordings {}
+message RecordingInfo {
+  string name = 1;                  // file name only
+  uint64 bytes = 2;
+  int64 modified_unix_ms = 3;       // last modification, Unix time in ms
+  bool active = 4;                  // being written right now: reading it is refused
+}
+message RecordingList { repeated RecordingInfo files = 1; }   // newest first
+// Download is pull-based: ask for a byte range, get one chunk back, ask for the next.
+message ReadRecording {
+  string name = 1;                  // as in RecordingInfo.name; anything with a path is refused
+  uint64 offset = 2;
+  uint32 length = 3;                // 0 = 256 KiB; capped at 1 MiB
+}
+message RecordingChunk {
+  string name = 1;
+  uint64 offset = 2;                // echo of the request
+  bytes data = 3;                   // up to `length` bytes from `offset`
+  uint64 total_bytes = 4;           // file size
+  bool eof = 5;                     // offset + len(data) == total_bytes
+}
+
 message TimeSyncPing { uint64 client_send_ns = 1; }
 message TimeSyncPong {
   uint64 client_send_ns = 1;
@@ -342,6 +421,38 @@ message DeviceHealth {
   uint64 encoder_dropped = 11;
   double uptime_s = 12;             // since the app started
   double audio_hz = 13;             // audio chunks per second (v6)
+  CameraState camera = 14;          // what the active camera is actually doing (v8); unset when no camera runs
+  SessionState session = 15;        // current session state, counters included (v8)
+}
+
+// The active capture device's state as read back from the device, not the requested rgb.* config
+// (v8). In AR mode this is ARKit's capture device; in camera mode the selected lens. Use it to see
+// whether a setting took effect (e.g. ARKit keeps autofocus on) or where autofocus settled.
+message CameraState {
+  // Device focus mode: "continuous_auto" | "auto" (one-shot) | "locked" | "unknown".
+  // rgb.focus_mode "manual" shows up as "locked" at the requested lens_position.
+  string focus_mode = 1;
+  // Lens position 0..1, same scale as rgb.lens_position: iOS AVCaptureDevice.lensPosition
+  // (0 nearest, 1 farthest); Android 1 - LENS_FOCUS_DISTANCE / LENS_INFO_MINIMUM_FOCUS_DISTANCE.
+  // -1 when unknown.
+  float lens_position = 2;
+  bool adjusting_focus = 3;         // autofocus is moving the lens right now
+  float iso = 4;                    // current ISO (sensor sensitivity)
+  double exposure_ms = 5;           // current exposure (shutter) duration, milliseconds
+  // Exposure mode: "continuous_auto" | "auto" | "locked" | "custom" | "off" | "unknown".
+  string exposure_mode = 6;
+  // White-balance mode: "continuous_auto" | "auto" | "locked" | "off" | "unknown".
+  string wb_mode = 7;
+  float wb_temperature_k = 8;       // current white balance as colour temperature (K); 0 unknown
+  float wb_tint = 9;                // current white balance tint; 0 when unknown
+  float exposure_bias = 10;         // exposure compensation in EV actually applied
+  double zoom = 11;                 // zoom factor (1 = none); 1 in AR mode
+  bool torch = 12;                  // torch is lit
+  bool hdr = 13;                    // video HDR on (camera mode, iOS)
+  bool low_light_boost = 14;        // low-light boost active right now (iOS)
+  // Video stabilization actually active on the stream: "off" | "standard" | "cinematic" | "auto" | "other" | "";
+  // "" where the platform does not say (AR mode). Android: CONTROL_VIDEO_STABILIZATION_MODE ON = "standard".
+  string stabilization = 15;
 }
 
 // ---------------------------------------------------------------------------
@@ -448,10 +559,11 @@ message DepthFrame {
   bytes confidence = 6;           // empty if unavailable
   Intrinsics intrinsics = 7;      // depth-camera intrinsics (may differ from rgb)
   uint32 rotation_deg = 8;
-  // v7. Camera whose image the depth map is registered to ("back_wide" for ARKit scene depth);
-  // the depth pixels share that camera's optical frame. Empty = not reported (back_wide).
+  // v7. Camera whose image the depth map is registered to ("back_wide" for ARKit scene depth,
+  // "front" for the TrueDepth camera in camera mode, v9); the depth pixels share that camera's
+  // optical frame. Empty = not reported (back_wide).
   string camera = 9;
-  bool mirrored = 10;             // v7. As VideoFrame.mirrored (false for LiDAR depth)
+  bool mirrored = 10;             // v7. As VideoFrame.mirrored (false for LiDAR depth; follows the video for "front")
 }
 
 enum AudioEncoding {
@@ -477,6 +589,36 @@ message AudioChunk {
   bytes data = 6;
 }
 
+// Location fix, stream "gps" (v9). What the platform's location service reports: on iOS Core
+// Location (GNSS fused with Wi-Fi / cell), on Android the fused or GPS provider. WGS 84.
+// One message per fix (about 1 Hz); indoors the fix may come from Wi-Fi only, so check
+// horizontal_accuracy_m. `optional` fields are absent when the platform does not know them.
+// header.device_time_ns is the time of the fix on the device clock shared with every other
+// stream; utc_time_ns is the same instant as the platform reports it in UTC.
+message LocationSample {
+  Header header = 1;
+  double latitude_deg = 2;                    // north positive
+  double longitude_deg = 3;                   // east positive
+  optional double altitude_m = 4;             // above mean sea level
+  optional double ellipsoidal_altitude_m = 5; // above the WGS 84 ellipsoid
+  double horizontal_accuracy_m = 6;           // radius of uncertainty (about 68 %), metres
+  optional double vertical_accuracy_m = 7;
+  optional double speed_mps = 8;              // ground speed
+  optional double speed_accuracy_mps = 9;
+  optional double course_deg = 10;            // direction of travel, degrees clockwise from true north
+  optional double course_accuracy_deg = 11;
+  uint64 utc_time_ns = 12;                    // Unix epoch, nanoseconds
+}
+
+// Barometer, stream "baro" (v9). iOS: CMAltimeter (about 1 Hz); Android: Sensor.TYPE_PRESSURE.
+// relative_altitude_m is the height change since the stream started: positive = up. iOS reports it
+// directly; Android derives it from the pressure with the standard atmosphere.
+message BarometerSample {
+  Header header = 1;
+  double pressure_pa = 2;                     // absolute air pressure, pascals (1 hPa = 100 Pa)
+  double relative_altitude_m = 3;
+}
+
 // Emitted on a stream when a restart interrupts it (§6.8 step 4).
 message Gap {
   Header header = 1;
@@ -494,5 +636,7 @@ message DataMessage {
     ConfigChanged config_changed = 6;
     DeviceHealth health = 7;
     AudioChunk audio = 8;          // v6
+    LocationSample location = 9;   // v9
+    BarometerSample barometer = 10; // v9
   }
 }

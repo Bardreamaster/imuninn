@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>imuninn_ros</name>
+  <version>0.4.0</version>
+  <description>ROS 2 bridge for iMuninn: a phone's camera, LiDAR depth, IMU and ARKit pose as ROS 2 topics, TF, services and parameters. C++ and Python nodes with the same interface.</description>
+  <maintainer email="changshanshi@outlook.com">WEI Jinqi</maintainer>
+  <license>MIT OR Apache-2.0</license>
+  <url type="website">https://imuninn.projects.weijinqi.com</url>
+  <url type="repository">https://github.com/Bardreamaster/imuninn</url>
+  <url type="bugtracker">https://github.com/Bardreamaster/imuninn/issues</url>
+  <author>WEI Jinqi</author>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>diagnostic_msgs</depend>
+  <depend>std_srvs</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <depend>protobuf-dev</depend>
+  <depend>liblz4-dev</depend>
+  <depend>libzstd-dev</depend>
+  <depend>ffmpeg</depend>
+  <build_depend>pkg-config</build_depend>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <!-- The Python node also needs the iMuninn client from PyPI: pip install "imuninn[video]" -->
+
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

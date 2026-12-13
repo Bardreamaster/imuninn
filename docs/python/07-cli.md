@@ -6,7 +6,7 @@ Every command that talks to a phone takes an optional `target`: a Bonjour name, 
 
 ```
 usage: imuninn [-h] [--version]
-               {list,watch,rerun,to-rrd,browse,record,convert,web,export-audio,info,hardware,profile} ...
+               {list,watch,rerun,to-rrd,browse,record,convert,web,export-audio,info,hardware,profile,status,session,recordings} ...
 ```
 
 ## imuninn list
@@ -43,7 +43,7 @@ options:
 
 ## imuninn rerun
 
-visualise pose / trajectory / video / depth / IMU / health / audio level live in the Rerun viewer
+visualise pose / trajectory / video / depth / IMU / health / audio level / GPS / barometer live in the Rerun viewer
 
 ```
 usage: imuninn rerun [-h] [--start] [--depth] [--no-spawn]
@@ -181,7 +181,7 @@ record all subscribed streams to an MCAP file
 
 ```
 usage: imuninn record [-h] [--start] [-o OUTPUT] [--streams STREAMS] [--depth]
-                      [--audio]
+                      [--audio] [--gps] [--baro]
                       [target]
 
 positional arguments:
@@ -195,6 +195,8 @@ options:
   --streams STREAMS    comma-separated stream ids (default: all)
   --depth              enable the depth stream before recording
   --audio              enable the microphone (audio) stream before recording
+  --gps                enable the location (gps) stream before recording
+  --baro               enable the barometer (baro) stream before recording
 ```
 
 ## imuninn convert
@@ -332,16 +334,23 @@ options:
 apply / save / list YAML configuration presets
 
 ```
-usage: imuninn profile [-h] {apply,save,list} ...
+usage: imuninn profile [-h]
+                       {apply,save,list,phone-list,phone-save,phone-apply,phone-delete} ...
 
 positional arguments:
-  {apply,save,list}
-    apply            apply a built-in profile name or a YAML file to the phone
-    save             save the phone's current config as YAML
-    list             list built-in profiles
+  {apply,save,list,phone-list,phone-save,phone-apply,phone-delete}
+    apply               apply a built-in profile name or a YAML file to the
+                        phone
+    save                save the phone's current config as YAML
+    list                list built-in profiles
+    phone-list          list the profiles stored on the phone (protocol v8)
+    phone-save          store the phone's current config on the phone under
+                        NAME (protocol v8)
+    phone-apply         apply a profile stored on the phone (protocol v8)
+    phone-delete        delete a profile stored on the phone (protocol v8)
 
 options:
-  -h, --help         show this help message and exit
+  -h, --help            show this help message and exit
 ```
 
 ### imuninn profile apply
@@ -377,6 +386,136 @@ usage: imuninn profile list [-h]
 
 options:
   -h, --help  show this help message and exit
+```
+
+### imuninn profile phone-list
+
+```
+usage: imuninn profile phone-list [-h] [target]
+
+positional arguments:
+  target
+
+options:
+  -h, --help  show this help message and exit
+```
+
+### imuninn profile phone-save
+
+```
+usage: imuninn profile phone-save [-h] name [target]
+
+positional arguments:
+  name
+  target
+
+options:
+  -h, --help  show this help message and exit
+```
+
+### imuninn profile phone-apply
+
+```
+usage: imuninn profile phone-apply [-h] name [target]
+
+positional arguments:
+  name
+  target
+
+options:
+  -h, --help  show this help message and exit
+```
+
+### imuninn profile phone-delete
+
+```
+usage: imuninn profile phone-delete [-h] name [target]
+
+positional arguments:
+  name
+  target
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## imuninn status
+
+show whether the phone captures / records and any error (protocol v8)
+
+```
+usage: imuninn status [-h] [-v] [target]
+
+positional arguments:
+  target
+
+options:
+  -h, --help     show this help message and exit
+  -v, --verbose  also the write lease, connected clients with drop counts and
+                 the camera's actual state
+```
+
+## imuninn session
+
+start / stop the capture session or the phone-side recording; prints the phone's answer
+
+```
+usage: imuninn session [-h] {start,stop,record,stop-record} [target]
+
+positional arguments:
+  {start,stop,record,stop-record}
+  target
+
+options:
+  -h, --help            show this help message and exit
+```
+
+## imuninn recordings
+
+list or download the phone's local .imuninn recordings (protocol v8)
+
+```
+usage: imuninn recordings [-h] {list,pull} ...
+
+positional arguments:
+  {list,pull}
+    list       list recordings on the phone, newest first
+    pull       download recordings (by name, or --latest) into a folder
+
+options:
+  -h, --help   show this help message and exit
+```
+
+### imuninn recordings list
+
+```
+usage: imuninn recordings list [-h] [target]
+
+positional arguments:
+  target
+
+options:
+  -h, --help  show this help message and exit
+```
+
+### imuninn recordings pull
+
+```
+usage: imuninn recordings pull [-h] [--latest] [--all] [-o OUTPUT] [--convert]
+                               [--target TARGET]
+                               [names ...]
+
+positional arguments:
+  names                recording file names as listed
+
+options:
+  -h, --help           show this help message and exit
+  --latest             the newest finished recording
+  --all                every finished recording
+  -o, --output OUTPUT  destination folder (default: current directory)
+  --convert            also write an .mcap next to each download
+  --target TARGET      phone name, host, or host:port (default: first phone
+                       found)
 ```
 
 ## imuninn-mcp

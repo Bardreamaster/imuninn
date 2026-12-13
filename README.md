@@ -2,12 +2,15 @@
 
 [中文](README.zh-CN.md)
 
-Turn a phone into a portable multimodal sensor node: camera (H.264), IMU, ARKit / ARCore pose with per-frame intrinsics and LiDAR depth, streamed live to a PC over Wi‑Fi or USB with a Protobuf protocol, and handed to robot programs, algorithms and data-collection pipelines through Python, C++ or a browser.
+Turn a phone into a portable multimodal sensor node: camera (H.264), IMU, ARKit / ARCore pose with per-frame intrinsics and LiDAR depth, streamed live to a PC over Wi‑Fi or USB with a Protobuf protocol, and handed to robot programs, algorithms and data-collection pipelines through Python, C++, ROS 2 or a browser.
 
 - iOS app: [App Store](https://apps.apple.com/app/id6832343388)
+- Android app: APK on [GitHub Releases](https://github.com/Bardreamaster/imuninn/releases) (`imuninn-android-<version>.apk`; not on Google Play yet)
 - Documentation: <https://imuninn.projects.weijinqi.com> ([English](https://imuninn.projects.weijinqi.com/en/)); sources in [`docs/`](docs/README.md)
 - Python package: `pip install imuninn` ([`host/python`](host/python/README.md))
 - Web viewer: <https://imuninn-webviewer.projects.weijinqi.com> (Safari connects directly; in Chrome / Edge run `imuninn web`)
+- Guides: [iPhone LiDAR depth in Python](https://imuninn.projects.weijinqi.com/en/guides/iphone-lidar-python/), [phone as IMU and camera](https://imuninn.projects.weijinqi.com/en/guides/phone-imu-camera/), [phone teleoperation](https://imuninn.projects.weijinqi.com/en/guides/arkit-pose-teleop/), [dataset recording](https://imuninn.projects.weijinqi.com/en/guides/dataset-mcap/), [ROS 2](https://imuninn.projects.weijinqi.com/en/guides/ros2/)
+- [How it compares](https://imuninn.projects.weijinqi.com/en/start/alternatives/) with Record3D, ROS 2 sensor apps and sensor loggers
 
 ## How it works
 
@@ -16,7 +19,7 @@ The phone is the server. It advertises `_imuninn._tcp` over Bonjour and listens 
 | Stream | Content | Typical rate |
 | --- | --- | --- |
 | `ar_pose` | ARKit pose + camera intrinsics + tracking state | 60 Hz |
-| `imu` | acceleration + angular rate | 100–200 Hz |
+| `imu` | acceleration + angular rate | 100 Hz (iPhone); as fast as the sensors go on Android (400 Hz on a Pixel 10a) |
 | `rgb` | H.264 video, intrinsics on every frame | 30–60 fps |
 | `depth` | LiDAR depth 256×192, millimetres + confidence, LZ4 | 60 Hz |
 | `health` | thermal state, battery, phone-side rates | 0.2–5 Hz |
@@ -44,7 +47,8 @@ imuninn web                   # browser viewer at http://localhost:7430
 ```
 protocol/   imuninn.proto, protocol spec, VERSION (single source of truth)
 mobile/     Expo app; the native data path lives in modules/muninn-core/
-host/       PC side: python/ (PyPI package imuninn: client API, CLI, MCP server), cpp/, web/ (browser viewer)
+host/       PC side: python/ (PyPI package imuninn: client API, CLI, MCP server), cpp/, web/ (browser viewer),
+            ros2/ (ROS 2 package imuninn_ros)
 tools/      code and docs generation, latency / bandwidth benchmarks
 docs/       documentation sources; site/ is the Astro Starlight site
 ```
@@ -64,6 +68,8 @@ docs/       documentation sources; site/ is the Astro Starlight site
   ```
 
 - C++ client: CMake + protobuf, see [`docs/cpp`](docs/cpp/01-cpp-client.md).
+
+- ROS 2 package: Humble or Jazzy, built with colcon, see [`host/ros2/imuninn_ros`](host/ros2/imuninn_ros/README.md).
 
 ## License
 

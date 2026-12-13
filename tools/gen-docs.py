@@ -48,10 +48,10 @@ def gen_cli() -> str:
 # ----------------------------------------------------------------------------- API
 
 PUBLIC = [
-    ("imuninn", ["discover", "connect", "Device", "Phone", "LeaseError", "PROTOCOL_VERSION", "SERVICE_TYPE", "DEFAULT_CONTROL_PORT"]),
+    ("imuninn", ["discover", "connect", "Device", "Phone", "LeaseError", "PhoneError", "PROTOCOL_VERSION", "SERVICE_TYPE", "DEFAULT_CONTROL_PORT"]),
     ("imuninn.session", ["Device", "connect"]),
     ("imuninn.discovery", ["Phone", "discover", "resolve"]),
-    ("imuninn.client", ["PhoneClient", "StreamStats", "LeaseError"]),
+    ("imuninn.client", ["PhoneClient", "StreamStats", "LeaseError", "PhoneError"]),
     ("imuninn.depth", None),
     ("imuninn.audio", None),
     ("imuninn.video", ["H264Decoder"]),
@@ -105,7 +105,7 @@ def gen_api() -> str:
         members = names if names is not None else [n for n, m in mod.members.items()
                                                      if not n.startswith("_") and not m.is_alias and (m.is_function or m.is_class)]
         if modname == "imuninn":
-            out.append("Re-exported for convenience: `discover`, `connect`, `Device`, `Phone`, `LeaseError` (documented in their modules below).\n\n")
+            out.append("Re-exported for convenience: `discover`, `connect`, `Device`, `Phone`, `LeaseError`, `PhoneError` (documented in their modules below).\n\n")
         for name in members:
             m = mod.members.get(name)
             if m is None or m.is_alias:
@@ -149,67 +149,90 @@ def gen_proto() -> str:
            "Generated from `protocol/imuninn.proto`. Comments are the ones in the file; the "
            "[protocol spec](../../protocol/README.md) explains the flow, the raw file is "
            "[imuninn.proto](proto.md).\n\n"]
-    # crude but sufficient parser: top-level and nested messages / enums with trailing comments
-    lines = text.splitlines()
-    i = 0
-    stack: list[tuple[str, str]] = []  # (kind, name)
+    # Crude but sufficient parser: messages and enums (nested ones too) with their comments.
+    # Each definition is one section: heading, description, table. Rows go to the section of
+    # the definition they belong to, so a message's fields stay in its own table when a
+    # nested enum or message is declared between them; nested sections follow their parent.
+    sections: list[dict] = []          # in declaration order: {kind, name, depth, desc, rows}
+    stack: list[dict | None] = []      # open blocks; None is a oneof (its fields are the message's)
     pending_comment: list[str] = []
-    rows: list[tuple[str, str, str]] = []
 
-    def flush():
-        pass
+    def owner() -> dict | None:
+        return next((b for b in reversed(stack) if b is not None), None)
 
-    while i < len(lines):
-        raw = lines[i].rstrip()
+    def add_row(stmt: str, comment: str) -> None:
+        sec = owner()
+        stmt = stmt.strip().rstrip(";").strip()
+        if sec is None or not stmt:
+            return
+        if sec["kind"] == "message":
+            m = re.match(r"(repeated\s+|optional\s+)?(map<[^>]+>|[\w.]+)\s+(\w+)\s*=\s*(\d+)", stmt)
+            if m:
+                typ = f"{(m.group(1) or '').strip()} {m.group(2)}".strip()
+                sec["rows"].append(f"| `{m.group(3)}` | `{typ}` | {m.group(4)} | {comment} |\n")
+        else:
+            m = re.match(r"(\w+)\s*=\s*(-?\d+)", stmt)
+            if m:
+                sec["rows"].append(f"| `{m.group(1)}` | {m.group(2)} | {comment} |\n")
+
+    for raw in text.splitlines():
         s = raw.strip()
-        i += 1
         if not s:
             pending_comment = []
             continue
         if s.startswith("//"):
             pending_comment.append(s.lstrip("/ ").strip())
             continue
-        m = re.match(r"(message|enum)\s+(\w+)\s*\{", s)
-        if m:
-            kind, name = m.group(1), m.group(2)
-            full = ".".join([n for _, n in stack] + [name])
-            desc = " ".join(pending_comment)
-            pending_comment = []
-            stack.append((kind, full))
-            out.append(f"{'#' * min(2 + len(stack), 4)} `{full}` ({kind})\n\n")
-            if desc:
-                out.append(desc + "\n\n")
-            out.append("| field | type | # | notes |\n| --- | --- | --- | --- |\n" if kind == "message" else "| value | # | notes |\n| --- | --- | --- |\n")
-            continue
-        if s.startswith("}"):
-            if stack:
-                stack.pop()
-            out.append("\n")
-            pending_comment = []
-            continue
-        if s.startswith("oneof ") or s.startswith("reserved"):
-            out.append(f"| *{s.rstrip('{').strip()}* | | | |\n" if stack and stack[-1][0] == "message" else "")
-            continue
         comment = ""
         if "//" in s:
             s, comment = s.split("//", 1)
             s, comment = s.strip(), comment.strip()
+        m = re.match(r"(message|enum)\s+(\w+)\s*\{(.*)$", s)
+        if m:
+            kind, name, rest = m.group(1), m.group(2), m.group(3)
+            parent = owner()
+            one_line = "}" in rest      # `message Ping {}` or `message Vec3 { double x = 1; ... }`
+            # A comment after a one-line definition describes the definition, not a field.
+            desc = " ".join(pending_comment + ([comment] if one_line and comment else []))
+            pending_comment = []
+            sec = {"kind": kind, "name": f"{parent['name']}.{name}" if parent else name,
+                   "depth": parent["depth"] + 1 if parent else 1, "desc": desc, "rows": []}
+            sections.append(sec)
+            stack.append(sec)
+            if one_line:
+                for stmt in rest.split("}", 1)[0].split(";"):
+                    add_row(stmt, "")
+                stack.pop()
+            continue
+        if s.startswith("}"):
+            if stack:
+                stack.pop()
+            pending_comment = []
+            continue
+        if s.startswith("oneof ") or s.startswith("reserved"):
+            sec = owner()
+            if sec is not None and sec["kind"] == "message":
+                sec["rows"].append(f"| *{s.rstrip('{;').strip()}* | | | |\n")
+            if s.startswith("oneof ") and s.endswith("{"):
+                stack.append(None)
+            pending_comment = []
+            continue
         if pending_comment:
             comment = (" ".join(pending_comment) + (" " + comment if comment else "")).strip()
             pending_comment = []
-        if not stack:
-            continue
-        kind = stack[-1][0]
-        if kind == "message":
-            m = re.match(r"(repeated\s+|optional\s+)?(map<[^>]+>|[\w.]+)\s+(\w+)\s*=\s*(\d+)", s)
-            if m:
-                label = (m.group(1) or "").strip()
-                typ = f"{label} {m.group(2)}".strip()
-                out.append(f"| `{m.group(3)}` | `{typ}` | {m.group(4)} | {comment} |\n")
+        add_row(s, comment)
+
+    for sec in sections:
+        out.append(f"{'#' * min(2 + sec['depth'], 4)} `{sec['name']}` ({sec['kind']})\n\n")
+        if sec["desc"]:
+            out.append(sec["desc"] + "\n\n")
+        if sec["rows"]:
+            out.append("| field | type | # | notes |\n| --- | --- | --- | --- |\n" if sec["kind"] == "message"
+                       else "| value | # | notes |\n| --- | --- | --- |\n")
+            out.extend(sec["rows"])
         else:
-            m = re.match(r"(\w+)\s*=\s*(-?\d+)", s)
-            if m:
-                out.append(f"| `{m.group(1)}` | {m.group(2)} | {comment} |\n")
+            out.append("No fields.\n")
+        out.append("\n")
     return "".join(out)
 
 

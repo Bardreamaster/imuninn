@@ -139,3 +139,18 @@ summary .pstat { grid-column: auto; max-width: 160px; }
 .btn.recording::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--err); }
 .file-btn:has(input:disabled) { opacity: .4; cursor: default; pointer-events: none; }
 @media (max-width: 480px) { .pslider { display: none; } .pbody { padding-left: 10px; } }
+
+/* advanced section (collapsed by default; open state remembered per browser) */
+details.card > summary { cursor: pointer; list-style: none; }
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary .card-title::before { content: "▸"; display: inline-block; width: 1.1em; color: var(--muted); transition: transform .15s; }
+details.card[open] > summary .card-title::before { transform: rotate(90deg); }
+.adv-section { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.adv-title { color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.adv-title-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.row .v.warn { color: var(--warn-text); }
+.row .v.ok { color: var(--ok); }
+.row .k.wrap { overflow-wrap: anywhere; }
+details.card > summary .card-title { white-space: nowrap; flex-shrink: 0; }
+details.card > summary .card-right { text-align: right; min-width: 0; }
+#recordings .btn, .adv-section .btn { white-space: nowrap; }

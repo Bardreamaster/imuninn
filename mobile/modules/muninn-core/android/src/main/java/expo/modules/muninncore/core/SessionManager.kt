@@ -15,6 +15,12 @@ import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import android.view.Surface
+import io.imuninn.proto.CameraState
+import io.imuninn.proto.ClientState
+import io.imuninn.proto.ProfileList
+import io.imuninn.proto.RecordingList
+import io.imuninn.proto.SessionState
+import io.imuninn.proto.TrackingState
 import io.imuninn.proto.ConfigChanged
 import io.imuninn.proto.ConfigResult
 import io.imuninn.proto.ControlMessage
@@ -61,6 +67,8 @@ data class Status(
   var videoHz: Double = 0.0,
   var depthHz: Double = 0.0,
   var audioHz: Double = 0.0,
+  var gpsHz: Double = 0.0,
+  var baroHz: Double = 0.0,
   var videoKbps: Double = 0.0,
   var encoderDropped: Long = 0,
   var configVersion: Int = 0,
@@ -73,6 +81,7 @@ data class Status(
   var recordingFile: String = "",
   var recordingBytes: Long = 0,
   var lastError: String = "",
+  var camera: CameraState? = null,          // active camera read back (DeviceHealth.camera, v8)
 )
 
 class SessionManager private constructor(private val ctx: Context) {
@@ -94,6 +103,8 @@ class SessionManager private constructor(private val ctx: Context) {
   val ar = ArSource(ctx)
   val imu = ImuSource(ctx)
   val audio = AudioSource(ctx)
+  val location = LocationSource(ctx)
+  val baro = BarometerSource(ctx)
   val encoder = VideoEncoder()
   val profiles = ProfileStore(ctx)
   val config: ConfigStore
@@ -114,6 +125,8 @@ class SessionManager private constructor(private val ctx: Context) {
   private val videoCounter = RateCounter()
   private val depthCounter = RateCounter()
   private val audioCounter = RateCounter()
+  private val gpsCounter = RateCounter()
+  private val baroCounter = RateCounter()
   private var depthSeq = 0L
   private var depthFrameIndex = 0L
   @Volatile private var background = false
@@ -129,6 +142,9 @@ class SessionManager private constructor(private val ctx: Context) {
   @Volatile private var clientList: List<Client> = emptyList()
   private var previewSurface: Surface? = null
   private var previewTexture: SurfaceTexture? = null
+  /** Last SessionState broadcast with counters zeroed; anything else changing triggers a new one (v8). */
+  private var lastSessionState: SessionState? = null
+  private val fileReader = Executors.newSingleThreadExecutor { r -> Thread(r, "imuninn.recordings.read").apply { isDaemon = true } }
 
   var onStatus: ((Status) -> Unit)? = null
   var onConfigChanged: ((DeviceConfig) -> Unit)? = null
@@ -138,7 +154,7 @@ class SessionManager private constructor(private val ctx: Context) {
    * which owns the activity; without it a missing permission is only reported as an error.
    */
   var requestPermission: ((String, (Boolean) -> Unit) -> Unit)? = null
-    set(value) { field = value; audio.requestPermission = value }
+    set(value) { field = value; audio.requestPermission = value; location.requestPermission = value }
 
   init {
     val env = ConfigEnvironment()
@@ -148,8 +164,11 @@ class SessionManager private constructor(private val ctx: Context) {
     env.lenses = camera.lenses.map { it.lens }
     env.cameraFormats = camera.lenses.associate { it.lens to it.formats }
     env.imuAvailable = imu.available
+    env.imuMaxRateHz = imu.maxRateHz
     env.depthAvailable = ar.supported && ar.depthSupported
     env.audioAvailable = AudioSource.available(ctx)
+    env.locationAvailable = LocationSource.available(ctx)
+    env.barometerAvailable = BarometerSource.available(ctx)
     env.camera = CameraRanges.probe(camera.lenses.firstOrNull()?.characteristics)
     config = ConfigStore(env)
     camera.lenses.firstOrNull()?.let {
@@ -168,6 +187,9 @@ class SessionManager private constructor(private val ctx: Context) {
     ar.wantVideo = { file.isRecording || clientList.any { it.subscribed.contains("rgb") && it.hasFrameSink } }
     audio.onChunk = { c -> publishAudio(c) }
     audio.onError = { e -> lastError = e }
+    location.onSample = { s -> publishLocation(s) }
+    location.onError = { e -> lastError = e }
+    baro.onSample = { s -> publishBarometer(s) }
     if (ar.installNeeded) lastError = "Install or update Google Play Services for AR, then reopen the app to use AR mode"
     encoder.onFrame = { f -> publishVideo(f) }
     camera.onError = { e -> lastError = e }
@@ -320,6 +342,10 @@ class SessionManager private constructor(private val ctx: Context) {
           .setTcpPort(data.port)
           .setClientId(c.id)
           .build()
+        control.send(reply.build(), c)
+        // v8: current session state right after Welcome
+        control.send(ControlMessage.newBuilder().setSessionState(sessionStateProto()).build(), c)
+        return
       }
       ControlMessage.BodyCase.GET_CAPABILITIES -> reply.capabilities = config.capabilities(deviceInfoProto())
       ControlMessage.BodyCase.GET_CONFIG -> reply.config = config.snapshot()
@@ -346,12 +372,57 @@ class SessionManager private constructor(private val ctx: Context) {
         return
       }
       ControlMessage.BodyCase.SESSION_CONTROL -> {
-        when (msg.sessionControl.action) {
-          SessionControl.Action.ACTION_START -> startSession()
-          SessionControl.Action.ACTION_STOP -> stopSession()
-          SessionControl.Action.ACTION_START_RECORDING -> startRecording()
-          SessionControl.Action.ACTION_STOP_RECORDING -> stopRecording()
-          else -> {}
+        // v8: acknowledged with the resulting SessionState or an Error; refused while another
+        // client holds the write lease (a free lease is not taken).
+        val w = writerId
+        if (w != null && w != c.id) {
+          reply.error = RemoteAccess.error(409, "session control refused: write lease held by $writerName")
+        } else {
+          when (msg.sessionControl.action) {
+            SessionControl.Action.ACTION_START -> doStartSession()
+            SessionControl.Action.ACTION_STOP -> doStopSession()
+            SessionControl.Action.ACTION_START_RECORDING ->
+              if (!doStartRecording()) reply.error = RemoteAccess.error(500, "cannot create the recording file")
+            SessionControl.Action.ACTION_STOP_RECORDING -> file.stop()
+            else -> reply.error = RemoteAccess.error(400, "unknown session action")
+          }
+          if (!reply.hasError()) reply.sessionState = sessionStateProto()
+        }
+      }
+      ControlMessage.BodyCase.LIST_PROFILES -> reply.profileList = ProfileList.newBuilder().addAllNames(profiles.list()).build()
+      ControlMessage.BodyCase.SAVE_PROFILE -> if (checkProfileRequest(c, msg.saveProfile.name, reply)) {
+        try {
+          profiles.save(config.snapshot(), msg.saveProfile.name)
+          reply.profileList = ProfileList.newBuilder().addAllNames(profiles.list()).build()
+        } catch (e: Exception) { reply.error = RemoteAccess.error(500, "cannot save profile: $e") }
+      }
+      ControlMessage.BodyCase.APPLY_PROFILE -> if (checkProfileRequest(c, msg.applyProfile.name, reply)) {
+        val patch = try { profiles.load(msg.applyProfile.name) } catch (_: Exception) { null }
+        if (patch == null) {
+          reply.error = RemoteAccess.error(404, "no profile named ${msg.applyProfile.name}")
+        } else {
+          val update = config.apply(SetConfig.newBuilder().setPatch(patch).setBaseConfigVersion(0).build())
+          reply.configResult = update.result
+          control.send(reply.build(), c)
+          if (update.changes.isNotEmpty()) {
+            remoteControlled = true
+            applyChanges(update)
+            broadcastConfig()
+          }
+          return
+        }
+      }
+      ControlMessage.BodyCase.DELETE_PROFILE -> if (checkProfileRequest(c, msg.deleteProfile.name, reply)) {
+        profiles.delete(msg.deleteProfile.name)
+        reply.profileList = ProfileList.newBuilder().addAllNames(profiles.list()).build()
+      }
+      ControlMessage.BodyCase.LIST_RECORDINGS ->
+        reply.recordingList = RecordingList.newBuilder().addAllFiles(RemoteAccess.recordingInfos(file)).build()
+      ControlMessage.BodyCase.READ_RECORDING -> {
+        val r = msg.readRecording
+        fileReader.execute {
+          RemoteAccess.readRecording(file, r, reply)
+          control.send(reply.build(), c)
         }
         return
       }
@@ -384,27 +455,50 @@ class SessionManager private constructor(private val ctx: Context) {
 
   // MARK: session
 
-  fun startSession() {
-    queue.execute {
-      deniedPermissions.clear()
-      sessionRunning = true
-      restartSources()
-    }
+  fun startSession() { queue.execute { doStartSession() } }
+  fun stopSession() { queue.execute { doStopSession() } }
+
+  private fun doStartSession() {
+    deniedPermissions.clear()
+    // Errors from an earlier run would otherwise stay on screen and in SessionState.
+    if (!lastError.startsWith("Install or update Google Play Services")) lastError = ""
+    sessionRunning = true
+    restartSources()
   }
 
-  fun stopSession() {
-    queue.execute {
-      sessionRunning = false
-      if (previewEnabled) restartSources() else stopSources()
-    }
+  private fun doStopSession() {
+    sessionRunning = false
+    if (previewEnabled) restartSources() else stopSources()
   }
 
-  /** Preview-only: run the camera so the phone shows a picture, send nothing (§4.4). */
+  /**
+   * The phone shows the camera picture (§4.4). Without a capture session this is what keeps
+   * the camera running at all: off stops it, with ARCore. During a session the sources stay
+   * as they are and only the preview output stops or resumes getting frames.
+   */
   fun setPreview(enabled: Boolean) {
     queue.execute {
       if (enabled) deniedPermissions.clear()
       previewEnabled = enabled
-      if (!sessionRunning) restartSources()
+      if (!sessionRunning) restartSources() else applyPreviewFeed()
+    }
+  }
+
+  /**
+   * Session running, preview switched on or off (black screen, the phone's preview button):
+   * the video stream must not be interrupted. AR mode skips the preview draw; Camera2 takes
+   * the preview surface out of the repeating request and keeps the capture session.
+   */
+  private fun applyPreviewFeed() {
+    if (background) return
+    if (!isCameraMode) {
+      ar.previewPaused = !previewEnabled
+    } else if (!camera.setPreviewFeed(previewEnabled) && previewTexture != null) {
+      // The camera had no other output than the preview (or was not running): nothing is
+      // streaming, so a restart costs nothing.
+      stopVideo()
+      startVideo()
+      onModeChanged?.invoke()
     }
   }
 
@@ -457,6 +551,8 @@ class SessionManager private constructor(private val ctx: Context) {
     stopVideo()
     imu.stop()
     audio.stop()
+    location.stop()
+    baro.stop()
   }
 
   /**
@@ -488,6 +584,8 @@ class SessionManager private constructor(private val ctx: Context) {
       imu.start(config.int("imu", "rate_hz").coerceAtLeast(10), config.bool("imu", "raw"))
     }
     restartAudio()
+    restartLocation()
+    restartBarometer()
     // Preview views re-layout for the (possibly new) format.
     onModeChanged?.invoke()
   }
@@ -505,14 +603,18 @@ class SessionManager private constructor(private val ctx: Context) {
       val fmt = config.string("rgb", "camera_format").ifEmpty { camera.formats(lens).firstOrNull() ?: "" }
       val (w, h, fps) = CameraSource.parse(fmt).takeIf { it.first > 0 } ?: Triple(1280, 720, 30)
       val targets = ArrayList<Surface>()
+      var previewTarget: Surface? = null
       previewTexture?.let { t ->
         t.setDefaultBufferSize(w, h)
-        previewSurface?.let { targets += it }
+        previewSurface?.let { targets += it; previewTarget = it }
       }
-      if (wantEncoder) encoder.start(w, h, fps, bitrate, gop)?.let { targets += it }
+      val enc = if (wantEncoder) encoder.start(w, h, fps, bitrate, gop) else null
+      enc?.let { targets += it }
+      // A preview that is switched off is no reason to run the camera on its own.
+      if (enc == null && !previewEnabled) targets.clear()
       if (targets.isNotEmpty()) {
         if (lastError.startsWith("camera permission")) lastError = ""
-        camera.start(lens, fmt, config.cameraSettings(), targets)
+        camera.start(lens, fmt, config.cameraSettings(), targets, previewTarget, previewEnabled)
       }
     } else if ((config.isEnabled("ar_pose") || config.isEnabled("rgb")) && ar.supported) {
       val fmt = config.string("ar_pose", "video_format").ifEmpty { ar.videoFormats.firstOrNull() ?: "" }
@@ -521,6 +623,7 @@ class SessionManager private constructor(private val ctx: Context) {
       val enc = if (wantEncoder) encoder.start(w, h, fps, bitrate, gop) else null
       if (lastError.startsWith("camera permission")) lastError = ""
       videoCamera = "back_wide"   // ARCore tracks with the main back camera
+      ar.previewPaused = !previewEnabled
       ar.start(fmt, config.cameraSettings(), config.isEnabled("depth"), config.bool("depth", "smoothed"),
         enc, if (previewTexture != null) previewSurface else null)
     }
@@ -533,6 +636,21 @@ class SessionManager private constructor(private val ctx: Context) {
   private fun restartAudio() {
     audio.stop()
     if (!background && sessionRunning && config.isEnabled(AudioSource.STREAM_ID)) audio.start(config.audioSettings())
+  }
+
+  /** Location and barometer follow the microphone's rule: only while capturing, each restarts on its own. */
+  private fun restartLocation() {
+    location.stop()
+    if (!background && sessionRunning && config.isEnabled(LocationSource.STREAM_ID)) {
+      location.start(config.string(LocationSource.STREAM_ID, "accuracy"))
+    }
+  }
+
+  private fun restartBarometer() {
+    baro.stop()
+    if (!background && sessionRunning && config.isEnabled(BarometerSource.STREAM_ID)) {
+      baro.start(config.int(BarometerSource.STREAM_ID, "rate_hz").coerceAtLeast(1))
+    }
   }
 
   /** Local UI edits go through the same path as remote ones (§6.8). */
@@ -560,6 +678,8 @@ class SessionManager private constructor(private val ctx: Context) {
         "rgb" to "keyframe_interval" -> encoder.setKeyframeInterval(c.value.i.toInt())
         else -> when {
           c.stream == "audio" -> restartAudio()
+          c.stream == "gps" -> restartLocation()
+          c.stream == "baro" -> restartBarometer()
           c.stream == "rgb" && c.key in CameraControl.cameraKeys ->
             if (isCameraMode) camera.applyCamera(config.cameraSettings()) else ar.applyCamera(config.cameraSettings())
         }
@@ -575,11 +695,12 @@ class SessionManager private constructor(private val ctx: Context) {
 
   // MARK: recording
 
-  fun startRecording() {
-    queue.execute {
-      file.start()
-      encoder.requestKeyframe()
-    }
+  fun startRecording() { queue.execute { doStartRecording() } }
+
+  private fun doStartRecording(): Boolean {
+    if (file.start() == null) { lastError = "cannot create the recording file"; return false }
+    encoder.requestKeyframe()
+    return true
   }
 
   fun stopRecording() {
@@ -612,6 +733,22 @@ class SessionManager private constructor(private val ctx: Context) {
     val msg = DataMessage.newBuilder().setAudio(a.toBuilder().setHeader(stamp(a.header.toBuilder()))).build()
     // Reliable, in order, never skipped: a missing chunk is an audible click.
     for (c in clientList) if (c.subscribed.contains(AudioSource.STREAM_ID)) c.sendFrame(msg, droppable = false, keyframe = true)
+    if (file.isRecording) file.write(msg)
+  }
+
+  private fun publishLocation(s: io.imuninn.proto.LocationSample) {
+    gpsCounter.tick()
+    if (!sessionRunning) return
+    val msg = DataMessage.newBuilder().setLocation(s.toBuilder().setHeader(stamp(s.header.toBuilder()))).build()
+    for (c in clientList) if (c.subscribed.contains(LocationSource.STREAM_ID)) c.sendSample(msg)
+    if (file.isRecording) file.write(msg)
+  }
+
+  private fun publishBarometer(s: io.imuninn.proto.BarometerSample) {
+    baroCounter.tick()
+    if (!sessionRunning) return
+    val msg = DataMessage.newBuilder().setBarometer(s.toBuilder().setHeader(stamp(s.header.toBuilder()))).build()
+    for (c in clientList) if (c.subscribed.contains(BarometerSource.STREAM_ID)) c.sendSample(msg)
     if (file.isRecording) file.write(msg)
   }
 
@@ -694,6 +831,8 @@ class SessionManager private constructor(private val ctx: Context) {
     s.videoHz = videoCounter.rate()
     s.depthHz = depthCounter.rate()
     s.audioHz = audioCounter.rate()
+    s.gpsHz = gpsCounter.rate()
+    s.baroHz = baroCounter.rate()
     s.videoKbps = videoBytes.kbps()
     s.encoderDropped = encoder.dropped
     s.configVersion = config.snapshot().configVersion
@@ -705,7 +844,9 @@ class SessionManager private constructor(private val ctx: Context) {
     s.recordingFile = file.file?.name ?: ""
     s.recordingBytes = file.bytes
     s.lastError = lastError
+    s.camera = camera.cameraState()
     onStatus?.invoke(s)
+    broadcastSessionStateIfChanged()
   }
 
   private fun publishHealth() {
@@ -737,9 +878,57 @@ class SessionManager private constructor(private val ctx: Context) {
     h.videoKbps = videoBytes.peek()
     h.encoderDropped = encoder.dropped
     h.uptimeS = (deviceTimeNs() - startNs) / 1e9
+    camera.cameraState()?.let { h.camera = it }
+    h.session = sessionStateProto()
     val msg = DataMessage.newBuilder().setHealth(h).build()
     for (c in clientList) if (c.subscribed.contains("health")) c.sendSample(msg)
     if (file.isRecording) file.write(msg)
+  }
+
+  // MARK: session state and profiles for PCs (v8)
+
+  private fun sessionStateProto(): SessionState {
+    val st = SessionState.newBuilder()
+      .setSessionRunning(sessionRunning)
+      .setPreviewing(previewEnabled || sessionRunning)
+      .setMode(if (isCameraMode) "camera" else "ar")
+      .setTracking(when {
+        isCameraMode || !(sessionRunning || previewEnabled) -> TrackingState.TRACKING_STATE_NOT_AVAILABLE
+        ar.tracking == "normal" -> TrackingState.TRACKING_STATE_NORMAL
+        ar.tracking == "limited" -> TrackingState.TRACKING_STATE_LIMITED
+        else -> TrackingState.TRACKING_STATE_NOT_AVAILABLE
+      })
+      .setRecording(file.isRecording)
+      .setRecordingFile(file.file?.name ?: "")
+      .setRecordingBytes(file.bytes)
+      .setLastError(lastError)
+      .setServerError(if (control.state.startsWith("failed")) control.state.removePrefix("failed: ") else "")
+      .setWriter(writerName)
+      .setRemoteControlled(remoteControlled)
+      .setBlackScreen(config.sessionBool("black_screen"))
+    for (c in clientList.sortedBy { it.id }) {
+      st.addClients(ClientState.newBuilder().setId(c.id).setName(c.label).setHost(c.remoteHost?.hostAddress ?: "")
+        .addAllSubscribed(c.subscribed.sorted()).setUdpDropped(c.udp.dropped).setTcpDropped(c.frameDropped)
+        .setWriter(c.isWriter))
+    }
+    return st.build()
+  }
+
+  private fun broadcastSessionStateIfChanged() {
+    val st = sessionStateProto()
+    val key = st.toBuilder().setRecordingBytes(0)
+    for (i in 0 until key.clientsCount) key.setClients(i, key.getClients(i).toBuilder().setUdpDropped(0).setTcpDropped(0))
+    val k = key.build()
+    if (k == lastSessionState) return
+    lastSessionState = k
+    control.broadcast(ControlMessage.newBuilder().setSessionState(st).build())
+  }
+
+  /** Profile names are plain names; mutating requests need the write lease like SetConfig. */
+  private fun checkProfileRequest(c: Client, name: String, reply: ControlMessage.Builder): Boolean {
+    if (!RemoteAccess.validName(name)) { reply.error = RemoteAccess.error(400, "invalid profile name"); return false }
+    if (!acquireLease(c)) { reply.error = RemoteAccess.error(409, "config lease held by $writerName"); return false }
+    return true
   }
 
   // MARK: helpers

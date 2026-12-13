@@ -1,0 +1,20 @@
+# Example parameters for imuninn_node / imuninn_node_py.
+#   ros2 launch imuninn_ros imuninn.launch.py host:=10.0.0.23 params_file:=<this file>
+# The node name is "imuninn"; /** applies the file under any namespace.
+/**:
+  ros__parameters:
+    auto_start: true            # start the capture session on connect
+    stamp_source: device        # device = phone capture time on the PC clock; receive = arrival time
+    publish_tf: true            # world -> device from the ARKit pose
+    video.passthrough: true     # image/h264 (image/h265 for HEVC): the phone's encoded video, untouched
+    video.decode: true          # image_raw: decoded only while something subscribes
+    reconnect_period: 2.0       # seconds between connection attempts
+    watchdog_timeout: 15.0      # reconnect when nothing arrives for this long (0 = off)
+    time_sync_period: 60.0      # measure the clock offset again every N seconds (0 = only on connect)
+
+    # Phone parameters: "phone.<stream>.<key>" and "phone.session.<key>", the same keys as
+    # `imuninn config`. Values given here are sent to the phone on connect; the rest keep the
+    # phone's current setting. `ros2 param list` shows what your phone offers.
+    phone.session.mode: ar      # ar (pose + main camera) or camera (full camera control, no pose)
+    phone.imu.rate_hz: 100
+    phone.depth.enabled: true

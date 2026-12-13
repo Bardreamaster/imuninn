@@ -20,7 +20,14 @@ import io.imuninn.proto.ImuSample
 import io.imuninn.proto.Vec3
 
 class ImuSource(ctx: Context) {
-  companion object { const val STREAM_ID = "imu" }
+  companion object {
+    const val STREAM_ID = "imu"
+    const val MIN_RATE_HZ = 10
+    /** start() never asks for a period shorter than 1 ms. */
+    const val MAX_RATE_HZ = 1000
+    /** Used when the sensors report no minimum delay. */
+    const val DEFAULT_MAX_RATE_HZ = 200
+  }
 
   private val manager = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
   private val thread = HandlerThread("imuninn.imu").apply { start() }
@@ -39,8 +46,33 @@ class ImuSource(ctx: Context) {
   private var mag = doubleArrayOf(0.0, 0.0, 0.0)
   private var haveMag = false
 
+  // The period passed to registerListener is only a request. When something else in the process
+  // listens to the same sensors faster (ARCore does, on the uncalibrated ones), Android delivers
+  // at that faster rate: 200 Hz arrived with imu.rate_hz = 50 in raw mode while AR was running.
+  // Gyro events closer to the last sample sent than 0.9 of the period are skipped, so the stream
+  // keeps the requested rate and a sensor running at its nominal rate passes untouched.
+  @Volatile private var minGapNs = 0L
+  private var lastSentNs = Long.MIN_VALUE
+
   val available: Boolean
     get() = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null && manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
+
+  /**
+   * Highest IMU rate this phone can deliver, in Hz: the slowest of the accelerometer and
+   * gyroscope (calibrated and uncalibrated) decides, from the minimum delay each sensor reports.
+   * It is the upper limit of imu.rate_hz, so the limit follows the phone model.
+   */
+  val maxRateHz: Int
+    get() {
+      val types = listOf(
+        Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GYROSCOPE,
+        Sensor.TYPE_ACCELEROMETER_UNCALIBRATED, Sensor.TYPE_GYROSCOPE_UNCALIBRATED,
+      )
+      // minDelay is in microseconds; 0 or less means the sensor does not stream.
+      val slowestUs = types.mapNotNull { manager.getDefaultSensor(it) }.map { it.minDelay }.filter { it > 0 }.maxOrNull()
+        ?: return DEFAULT_MAX_RATE_HZ
+      return (1_000_000 / slowestUs).coerceIn(MIN_RATE_HZ, MAX_RATE_HZ)
+    }
 
   private val listener = object : SensorEventListener {
     override fun onSensorChanged(e: SensorEvent) {
@@ -55,6 +87,11 @@ class ImuSource(ctx: Context) {
         }
         Sensor.TYPE_GYROSCOPE, Sensor.TYPE_GYROSCOPE_UNCALIBRATED -> {
           if (!haveAccel) return
+          if (lastSentNs != Long.MIN_VALUE) {
+            val sinceLast = e.timestamp - lastSentNs
+            if (sinceLast >= 0 && sinceLast < minGapNs) return
+          }
+          lastSentNs = e.timestamp
           val b = ImuSample.newBuilder()
           b.header = Header.newBuilder().setStreamId(STREAM_ID).setSeq(seq++).setDeviceTimeNs(e.timestamp).build()
           b.accel = Vec3.newBuilder().setX(accel[0]).setY(accel[1]).setZ(accel[2]).build()
@@ -72,6 +109,8 @@ class ImuSource(ctx: Context) {
     this.rateHz = rateHz
     this.raw = raw
     haveAccel = false; haveMag = false
+    minGapNs = 1_000_000_000L / rateHz * 9 / 10
+    lastSentNs = Long.MIN_VALUE
     val periodUs = (1_000_000 / rateHz).coerceAtLeast(1000)
     val accelType = if (raw) Sensor.TYPE_ACCELEROMETER_UNCALIBRATED else Sensor.TYPE_ACCELEROMETER
     val gyroType = if (raw) Sensor.TYPE_GYROSCOPE_UNCALIBRATED else Sensor.TYPE_GYROSCOPE

@@ -21,6 +21,12 @@ client.start();
 
 回调在接收线程上执行，要快。`client.set("session.black_screen", true)` 等会话级开关和 Python 用同样的 key。没有 Bonjour 发现，地址从 `imuninn list` 或手机屏幕上拿。
 
+除了 `on_pose` / `on_imu` / `on_video` / `on_depth`，还有 `on_health`（电量、温度状态、手机端测得的速率）、`on_gap`（某个流中断）、`on_config`（配置变了）和 `on_disconnect`（控制连接断开，自己调用 `close()` 时不触发）。手机 5 秒内没有应答时 `connect()` 抛异常。`fetch_config()` 向手机重新读取当前配置。
+
+在 ROS 2 里用这个库不需要自己写节点：[`imuninn_ros`](https://github.com/Bardreamaster/imuninn/tree/main/host/ros2/imuninn_ros) 包里的 `imuninn_node` 就是基于它的。
+
+协议 v8 起，`client.on_session_state(...)` / `client.session_state()` 给出手机的会话状态（是否在跑、录制文件和大小、最近错误、控制权持有者、客户端）；`start()` / `stop()` / `start_recording()` 仍然立即返回，手机的回复从这个回调到达。手机预设和录制下载只在 Python 包和网页查看器里有。
+
 ## 性能测试（`tools/bench/latency.py`）
 
 ```bash

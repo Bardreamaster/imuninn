@@ -8,7 +8,7 @@
 // startRecording / stopRecording, acquireLease / releaseLease, timeSync.
 import { decodeDataMessage, T, type Body } from "./proto";
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 9;
 const TRANSPORT_WEBSOCKET = 3;
 const MAGIC = new TextEncoder().encode("IMDATA01");
 
@@ -29,6 +29,31 @@ export interface DeviceInfo { device_id?: string; device_name?: string; model?: 
 export interface FieldResult { key: string; status: number; effective?: PbValue; reason?: string }
 export interface ConfigResult { config_version: number; fields: FieldResult[]; session_restarted: boolean }
 export interface TimeSync { offsetNs: bigint; rttNs: bigint }
+/** v8: what the phone's status screen shows (SessionState). Zero values are filled in. */
+export interface ClientState { id: number; name: string; host: string; subscribed: string[]; udp_dropped: number; tcp_dropped: number; writer: boolean }
+export interface SessionState {
+  session_running: boolean; previewing: boolean; mode: string; tracking: number;
+  recording: boolean; recording_file: string; recording_bytes: number;
+  last_error: string; server_error: string; writer: string; remote_controlled: boolean;
+  clients: ClientState[]; black_screen: boolean;
+}
+export interface RecordingInfo { name: string; bytes: number; modified_unix_ms: number; active: boolean }
+/** Default ReadRecording chunk; the phone caps a chunk at 1 MiB. */
+export const RECORDING_CHUNK = 256 * 1024;
+
+export function fullSessionState(s: any): SessionState {
+  return {
+    session_running: !!s?.session_running, previewing: !!s?.previewing, mode: s?.mode ?? "", tracking: s?.tracking ?? 0,
+    recording: !!s?.recording, recording_file: s?.recording_file ?? "", recording_bytes: Number(s?.recording_bytes ?? 0),
+    last_error: s?.last_error ?? "", server_error: s?.server_error ?? "", writer: s?.writer ?? "", remote_controlled: !!s?.remote_controlled,
+    black_screen: !!s?.black_screen,
+    clients: (s?.clients ?? []).map((c: any) => ({ id: c.id ?? 0, name: c.name ?? "", host: c.host ?? "", subscribed: c.subscribed ?? [],
+      udp_dropped: Number(c.udp_dropped ?? 0), tcp_dropped: Number(c.tcp_dropped ?? 0), writer: !!c.writer })),
+  };
+}
+
+/** The phone answered with an Error (`code` is its HTTP-like code). */
+export class PhoneError extends Error { constructor(message: string, readonly code = 0) { super(message); } }
 
 export const KIND = { BOOL: 1, INT: 2, FLOAT: 3, ENUM: 4, STRING: 5 } as const;
 export const APPLY_RESTART = 2;
@@ -45,7 +70,7 @@ export interface PhoneWelcome {
 }
 
 /** Raised by set / setConfig when another client holds the configuration lease (phone replied 409). */
-export class LeaseError extends Error {}
+export class LeaseError extends PhoneError { constructor(message: string) { super(message, 409); } }
 
 /** Plain value of a protobuf Value (undefined when unset). */
 export function valueOf(v: PbValue | undefined | null): Scalar | undefined {
@@ -87,6 +112,9 @@ export class PhoneSource {
   config: DeviceConfig | null = null;
   clientId = 0;
   leaseHolder = "";                 // "" = free
+  phoneProtocol = 0;                // Welcome.protocol_version
+  sessionState: SessionState | null = null;   // v8
+  onSessionState: ((s: SessionState) => void) | null = null;
   clock: TimeSync | null = null;    // offsetNs = pc - device
   /** Protobuf-encoded DeviceInfo / Capabilities from the handshake (for recordings). */
   deviceBytes: Uint8Array | null = null;
@@ -114,11 +142,12 @@ export class PhoneSource {
     ws.onclose = (e) => { this.onStatus?.(`closed (${e.code})`); this.data?.close(); this.data = null; this.reset(); this.onClose?.(); };
     ws.onopen = async () => {
       try {
-        const w = await this.request({ hello: { client: { name: this.clientName, version: "0.3" }, udp_port: 0, protocol_version: PROTOCOL_VERSION, data_transport: TRANSPORT_WEBSOCKET } });
+        const w = await this.request({ hello: { client: { name: this.clientName, version: "0.4" }, udp_port: 0, protocol_version: PROTOCOL_VERSION, data_transport: TRANSPORT_WEBSOCKET } });
         if (!w.welcome) throw new Error(`expected welcome, got ${Object.keys(w).join(",")}`);
         const welcome = w.welcome;
         if (welcome.protocol_version !== PROTOCOL_VERSION) this.onStatus?.(`protocol mismatch: phone v${welcome.protocol_version}, page v${PROTOCOL_VERSION}`);
         this.clientId = welcome.client_id ?? 0;
+        this.phoneProtocol = welcome.protocol_version ?? 0;
         this.device = welcome.device ?? {};
         this.adoptCapabilities(welcome.capabilities ?? {});
         this.deviceBytes = T.DeviceInfo.encode(T.DeviceInfo.fromObject(this.device!)).finish();
@@ -141,6 +170,7 @@ export class PhoneSource {
       if (m.config_changed) { this.config = m.config_changed.config ?? {}; this.onConfig?.(this.config!); }
       else if (m.error) this.onStatus?.(`phone error ${m.error.code}: ${m.error.message}`);
       else if (m.lease) this.onLeaseMessage(m.lease);
+      else if (m.session_state) this.adoptSessionState(m.session_state);
     };
   }
 
@@ -174,7 +204,29 @@ export class PhoneSource {
   private reset(): void {
     for (const cb of this.pending.values()) cb({ error: { code: 0, message: "connection closed" } });
     this.pending.clear();
-    this.leaseHolder = ""; this.clock = null;
+    this.leaseHolder = ""; this.clock = null; this.sessionState = null; this.phoneProtocol = 0;
+  }
+
+  private adoptSessionState(s: any): SessionState {
+    const st = fullSessionState(s);
+    this.sessionState = st;
+    if (st.writer !== this.leaseHolder) { this.leaseHolder = st.writer; this.emitLease(st.writer ? "granted" : "release"); }
+    this.onSessionState?.(st);
+    return st;
+  }
+
+  /** Throws PhoneError / LeaseError for an Error reply, else returns the body `want`. */
+  private static body(r: any, want: string, lease = false): any {
+    if (r.error) {
+      if (lease && r.error.code === 409) throw new LeaseError(r.error.message);
+      throw new PhoneError(r.error.message || `error ${r.error.code}`, r.error.code ?? 0);
+    }
+    if (!(want in r)) throw new PhoneError(`expected ${want}, got ${Object.keys(r).join(",")}`);
+    return r[want];
+  }
+
+  private need(version: number, what: string): void {
+    if (this.phoneProtocol && this.phoneProtocol < version) throw new PhoneError(`${what} needs protocol v${version}; the phone speaks v${this.phoneProtocol}`);
   }
 
   private openData(url: string, clientId: number): void {
@@ -217,11 +269,63 @@ export class PhoneSource {
 
   // ---------------------------------------------------------------- session
   subscribe(streams: string[], unsubscribe = false): void { this.sendControl({ subscribe: { stream_ids: streams, unsubscribe } }); }
-  start(): void { this.sendControl({ session_control: { action: 1 } }); }
-  stop(): void { this.sendControl({ session_control: { action: 2 } }); }
+  /** SessionControl; from v8 the phone answers with the resulting SessionState (null before v8). */
+  private async session(action: number): Promise<SessionState | null> {
+    if (this.phoneProtocol && this.phoneProtocol < 8) { this.sendControl({ session_control: { action } }); return null; }
+    const r = await this.request({ session_control: { action } });
+    return this.adoptSessionState(PhoneSource.body(r, "session_state", true));
+  }
+  start(): Promise<SessionState | null> { return this.session(1); }
+  stop(): Promise<SessionState | null> { return this.session(2); }
   /** Phone-side recording (.imuninn file in the app's Documents). */
-  startRecording(): void { this.sendControl({ session_control: { action: 3 } }); }
-  stopRecording(): void { this.sendControl({ session_control: { action: 4 } }); }
+  startRecording(): Promise<SessionState | null> { return this.session(3); }
+  stopRecording(): Promise<SessionState | null> { return this.session(4); }
+
+  // ---------------------------------------------------------------- phone profiles (v8)
+  async phoneProfiles(): Promise<string[]> {
+    this.need(8, "phone profiles");
+    return PhoneSource.body(await this.request({ list_profiles: {} }), "profile_list").names ?? [];
+  }
+  async savePhoneProfile(name: string): Promise<string[]> {
+    this.need(8, "phone profiles");
+    return PhoneSource.body(await this.request({ save_profile: { name } }), "profile_list", true).names ?? [];
+  }
+  async applyPhoneProfile(name: string): Promise<ConfigResult> {
+    this.need(8, "phone profiles");
+    const r = PhoneSource.body(await this.request({ apply_profile: { name } }), "config_result", true);
+    const res: ConfigResult = { config_version: r.config_version ?? 0, fields: r.fields ?? [], session_restarted: !!r.session_restarted };
+    if (this.config && res.config_version) this.config.config_version = res.config_version;
+    return res;
+  }
+  async deletePhoneProfile(name: string): Promise<string[]> {
+    this.need(8, "phone profiles");
+    return PhoneSource.body(await this.request({ delete_profile: { name } }), "profile_list", true).names ?? [];
+  }
+
+  // ---------------------------------------------------------------- phone recordings (v8)
+  async listRecordings(): Promise<RecordingInfo[]> {
+    this.need(8, "listing recordings");
+    const l = PhoneSource.body(await this.request({ list_recordings: {} }), "recording_list");
+    return (l.files ?? []).map((f: any) => ({ name: f.name ?? "", bytes: Number(f.bytes ?? 0), modified_unix_ms: Number(f.modified_unix_ms ?? 0), active: !!f.active }));
+  }
+  /** Pull a recording chunk by chunk; `progress(done, total)` after each. The file being recorded is refused (409). */
+  async downloadRecording(name: string, progress?: (done: number, total: number) => void, chunk = RECORDING_CHUNK): Promise<Blob> {
+    this.need(8, "downloading recordings");
+    const parts: Uint8Array[] = [];
+    let offset = 0, total = 0;
+    for (;;) {
+      const c = PhoneSource.body(await this.request({ read_recording: { name, offset, length: chunk } }, 30_000), "recording_chunk");
+      if (Number(c.offset ?? 0) !== offset) throw new PhoneError(`phone returned offset ${c.offset}, asked ${offset}`);
+      const data: Uint8Array = c.data ?? new Uint8Array(0);
+      parts.push(data);
+      offset += data.length;
+      total = Number(c.total_bytes ?? 0);
+      progress?.(offset, total);
+      if (c.eof || !data.length) break;
+    }
+    if (offset !== total) throw new PhoneError(`short download: ${offset} of ${total} bytes`);
+    return new Blob(parts as BlobPart[], { type: "application/octet-stream" });
+  }
 
   // ---------------------------------------------------------------- configuration
   /** Parameter specs + current config, re-read from the phone. */

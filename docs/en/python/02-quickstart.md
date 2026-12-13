@@ -29,7 +29,7 @@ dev.close()
 ## Change parameters
 
 ```python
-r = dev.set("imu.rate_hz", 200)         # returns ConfigResult
+r = dev.set("imu.rate_hz", 50)          # returns ConfigResult
 for f in r.fields:
     print(f.key, f.status, f.reason)    # applied / clamped / rejected
 dev.set("rgb.exposure_mode", "locked")

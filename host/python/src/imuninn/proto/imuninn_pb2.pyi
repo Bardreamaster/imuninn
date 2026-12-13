@@ -23,6 +23,8 @@ class StreamKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     STREAM_KIND_CONFIG: _ClassVar[StreamKind]
     STREAM_KIND_HEALTH: _ClassVar[StreamKind]
     STREAM_KIND_AUDIO: _ClassVar[StreamKind]
+    STREAM_KIND_LOCATION: _ClassVar[StreamKind]
+    STREAM_KIND_BAROMETER: _ClassVar[StreamKind]
 
 class Transport(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -75,6 +77,8 @@ STREAM_KIND_DEPTH: StreamKind
 STREAM_KIND_CONFIG: StreamKind
 STREAM_KIND_HEALTH: StreamKind
 STREAM_KIND_AUDIO: StreamKind
+STREAM_KIND_LOCATION: StreamKind
+STREAM_KIND_BAROMETER: StreamKind
 TRANSPORT_UNSPECIFIED: Transport
 TRANSPORT_UDP: Transport
 TRANSPORT_TCP: Transport
@@ -308,7 +312,7 @@ class NetworkConfig(_message.Message):
     def __init__(self, host: _Optional[str] = ..., control_port: _Optional[int] = ..., data_port: _Optional[int] = ..., bandwidth_limit_bps: _Optional[int] = ...) -> None: ...
 
 class ControlMessage(_message.Message):
-    __slots__ = ("request_id", "hello", "welcome", "get_capabilities", "capabilities", "get_config", "config", "set_config", "config_result", "config_changed", "subscribe", "session_control", "time_sync_ping", "time_sync_pong", "lease", "error")
+    __slots__ = ("request_id", "hello", "welcome", "get_capabilities", "capabilities", "get_config", "config", "set_config", "config_result", "config_changed", "subscribe", "session_control", "session_state", "time_sync_ping", "time_sync_pong", "lease", "list_profiles", "profile_list", "save_profile", "apply_profile", "delete_profile", "list_recordings", "recording_list", "read_recording", "recording_chunk", "error")
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
     HELLO_FIELD_NUMBER: _ClassVar[int]
     WELCOME_FIELD_NUMBER: _ClassVar[int]
@@ -321,9 +325,19 @@ class ControlMessage(_message.Message):
     CONFIG_CHANGED_FIELD_NUMBER: _ClassVar[int]
     SUBSCRIBE_FIELD_NUMBER: _ClassVar[int]
     SESSION_CONTROL_FIELD_NUMBER: _ClassVar[int]
+    SESSION_STATE_FIELD_NUMBER: _ClassVar[int]
     TIME_SYNC_PING_FIELD_NUMBER: _ClassVar[int]
     TIME_SYNC_PONG_FIELD_NUMBER: _ClassVar[int]
     LEASE_FIELD_NUMBER: _ClassVar[int]
+    LIST_PROFILES_FIELD_NUMBER: _ClassVar[int]
+    PROFILE_LIST_FIELD_NUMBER: _ClassVar[int]
+    SAVE_PROFILE_FIELD_NUMBER: _ClassVar[int]
+    APPLY_PROFILE_FIELD_NUMBER: _ClassVar[int]
+    DELETE_PROFILE_FIELD_NUMBER: _ClassVar[int]
+    LIST_RECORDINGS_FIELD_NUMBER: _ClassVar[int]
+    RECORDING_LIST_FIELD_NUMBER: _ClassVar[int]
+    READ_RECORDING_FIELD_NUMBER: _ClassVar[int]
+    RECORDING_CHUNK_FIELD_NUMBER: _ClassVar[int]
     ERROR_FIELD_NUMBER: _ClassVar[int]
     request_id: int
     hello: Hello
@@ -337,11 +351,21 @@ class ControlMessage(_message.Message):
     config_changed: ConfigChanged
     subscribe: Subscribe
     session_control: SessionControl
+    session_state: SessionState
     time_sync_ping: TimeSyncPing
     time_sync_pong: TimeSyncPong
     lease: Lease
+    list_profiles: ListProfiles
+    profile_list: ProfileList
+    save_profile: SaveProfile
+    apply_profile: ApplyProfile
+    delete_profile: DeleteProfile
+    list_recordings: ListRecordings
+    recording_list: RecordingList
+    read_recording: ReadRecording
+    recording_chunk: RecordingChunk
     error: Error
-    def __init__(self, request_id: _Optional[int] = ..., hello: _Optional[_Union[Hello, _Mapping]] = ..., welcome: _Optional[_Union[Welcome, _Mapping]] = ..., get_capabilities: _Optional[_Union[GetCapabilities, _Mapping]] = ..., capabilities: _Optional[_Union[Capabilities, _Mapping]] = ..., get_config: _Optional[_Union[GetConfig, _Mapping]] = ..., config: _Optional[_Union[DeviceConfig, _Mapping]] = ..., set_config: _Optional[_Union[SetConfig, _Mapping]] = ..., config_result: _Optional[_Union[ConfigResult, _Mapping]] = ..., config_changed: _Optional[_Union[ConfigChanged, _Mapping]] = ..., subscribe: _Optional[_Union[Subscribe, _Mapping]] = ..., session_control: _Optional[_Union[SessionControl, _Mapping]] = ..., time_sync_ping: _Optional[_Union[TimeSyncPing, _Mapping]] = ..., time_sync_pong: _Optional[_Union[TimeSyncPong, _Mapping]] = ..., lease: _Optional[_Union[Lease, _Mapping]] = ..., error: _Optional[_Union[Error, _Mapping]] = ...) -> None: ...
+    def __init__(self, request_id: _Optional[int] = ..., hello: _Optional[_Union[Hello, _Mapping]] = ..., welcome: _Optional[_Union[Welcome, _Mapping]] = ..., get_capabilities: _Optional[_Union[GetCapabilities, _Mapping]] = ..., capabilities: _Optional[_Union[Capabilities, _Mapping]] = ..., get_config: _Optional[_Union[GetConfig, _Mapping]] = ..., config: _Optional[_Union[DeviceConfig, _Mapping]] = ..., set_config: _Optional[_Union[SetConfig, _Mapping]] = ..., config_result: _Optional[_Union[ConfigResult, _Mapping]] = ..., config_changed: _Optional[_Union[ConfigChanged, _Mapping]] = ..., subscribe: _Optional[_Union[Subscribe, _Mapping]] = ..., session_control: _Optional[_Union[SessionControl, _Mapping]] = ..., session_state: _Optional[_Union[SessionState, _Mapping]] = ..., time_sync_ping: _Optional[_Union[TimeSyncPing, _Mapping]] = ..., time_sync_pong: _Optional[_Union[TimeSyncPong, _Mapping]] = ..., lease: _Optional[_Union[Lease, _Mapping]] = ..., list_profiles: _Optional[_Union[ListProfiles, _Mapping]] = ..., profile_list: _Optional[_Union[ProfileList, _Mapping]] = ..., save_profile: _Optional[_Union[SaveProfile, _Mapping]] = ..., apply_profile: _Optional[_Union[ApplyProfile, _Mapping]] = ..., delete_profile: _Optional[_Union[DeleteProfile, _Mapping]] = ..., list_recordings: _Optional[_Union[ListRecordings, _Mapping]] = ..., recording_list: _Optional[_Union[RecordingList, _Mapping]] = ..., read_recording: _Optional[_Union[ReadRecording, _Mapping]] = ..., recording_chunk: _Optional[_Union[RecordingChunk, _Mapping]] = ..., error: _Optional[_Union[Error, _Mapping]] = ...) -> None: ...
 
 class ClientInfo(_message.Message):
     __slots__ = ("name", "version")
@@ -456,6 +480,128 @@ class SessionControl(_message.Message):
     action: SessionControl.Action
     def __init__(self, action: _Optional[_Union[SessionControl.Action, str]] = ...) -> None: ...
 
+class SessionState(_message.Message):
+    __slots__ = ("session_running", "previewing", "mode", "tracking", "recording", "recording_file", "recording_bytes", "last_error", "server_error", "writer", "remote_controlled", "clients", "black_screen")
+    SESSION_RUNNING_FIELD_NUMBER: _ClassVar[int]
+    PREVIEWING_FIELD_NUMBER: _ClassVar[int]
+    MODE_FIELD_NUMBER: _ClassVar[int]
+    TRACKING_FIELD_NUMBER: _ClassVar[int]
+    RECORDING_FIELD_NUMBER: _ClassVar[int]
+    RECORDING_FILE_FIELD_NUMBER: _ClassVar[int]
+    RECORDING_BYTES_FIELD_NUMBER: _ClassVar[int]
+    LAST_ERROR_FIELD_NUMBER: _ClassVar[int]
+    SERVER_ERROR_FIELD_NUMBER: _ClassVar[int]
+    WRITER_FIELD_NUMBER: _ClassVar[int]
+    REMOTE_CONTROLLED_FIELD_NUMBER: _ClassVar[int]
+    CLIENTS_FIELD_NUMBER: _ClassVar[int]
+    BLACK_SCREEN_FIELD_NUMBER: _ClassVar[int]
+    session_running: bool
+    previewing: bool
+    mode: str
+    tracking: TrackingState
+    recording: bool
+    recording_file: str
+    recording_bytes: int
+    last_error: str
+    server_error: str
+    writer: str
+    remote_controlled: bool
+    clients: _containers.RepeatedCompositeFieldContainer[ClientState]
+    black_screen: bool
+    def __init__(self, session_running: _Optional[bool] = ..., previewing: _Optional[bool] = ..., mode: _Optional[str] = ..., tracking: _Optional[_Union[TrackingState, str]] = ..., recording: _Optional[bool] = ..., recording_file: _Optional[str] = ..., recording_bytes: _Optional[int] = ..., last_error: _Optional[str] = ..., server_error: _Optional[str] = ..., writer: _Optional[str] = ..., remote_controlled: _Optional[bool] = ..., clients: _Optional[_Iterable[_Union[ClientState, _Mapping]]] = ..., black_screen: _Optional[bool] = ...) -> None: ...
+
+class ClientState(_message.Message):
+    __slots__ = ("id", "name", "host", "subscribed", "udp_dropped", "tcp_dropped", "writer")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    HOST_FIELD_NUMBER: _ClassVar[int]
+    SUBSCRIBED_FIELD_NUMBER: _ClassVar[int]
+    UDP_DROPPED_FIELD_NUMBER: _ClassVar[int]
+    TCP_DROPPED_FIELD_NUMBER: _ClassVar[int]
+    WRITER_FIELD_NUMBER: _ClassVar[int]
+    id: int
+    name: str
+    host: str
+    subscribed: _containers.RepeatedScalarFieldContainer[str]
+    udp_dropped: int
+    tcp_dropped: int
+    writer: bool
+    def __init__(self, id: _Optional[int] = ..., name: _Optional[str] = ..., host: _Optional[str] = ..., subscribed: _Optional[_Iterable[str]] = ..., udp_dropped: _Optional[int] = ..., tcp_dropped: _Optional[int] = ..., writer: _Optional[bool] = ...) -> None: ...
+
+class ListProfiles(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class ProfileList(_message.Message):
+    __slots__ = ("names",)
+    NAMES_FIELD_NUMBER: _ClassVar[int]
+    names: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, names: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class SaveProfile(_message.Message):
+    __slots__ = ("name",)
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    def __init__(self, name: _Optional[str] = ...) -> None: ...
+
+class ApplyProfile(_message.Message):
+    __slots__ = ("name",)
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    def __init__(self, name: _Optional[str] = ...) -> None: ...
+
+class DeleteProfile(_message.Message):
+    __slots__ = ("name",)
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    def __init__(self, name: _Optional[str] = ...) -> None: ...
+
+class ListRecordings(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class RecordingInfo(_message.Message):
+    __slots__ = ("name", "bytes", "modified_unix_ms", "active")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    BYTES_FIELD_NUMBER: _ClassVar[int]
+    MODIFIED_UNIX_MS_FIELD_NUMBER: _ClassVar[int]
+    ACTIVE_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    bytes: int
+    modified_unix_ms: int
+    active: bool
+    def __init__(self, name: _Optional[str] = ..., bytes: _Optional[int] = ..., modified_unix_ms: _Optional[int] = ..., active: _Optional[bool] = ...) -> None: ...
+
+class RecordingList(_message.Message):
+    __slots__ = ("files",)
+    FILES_FIELD_NUMBER: _ClassVar[int]
+    files: _containers.RepeatedCompositeFieldContainer[RecordingInfo]
+    def __init__(self, files: _Optional[_Iterable[_Union[RecordingInfo, _Mapping]]] = ...) -> None: ...
+
+class ReadRecording(_message.Message):
+    __slots__ = ("name", "offset", "length")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    OFFSET_FIELD_NUMBER: _ClassVar[int]
+    LENGTH_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    offset: int
+    length: int
+    def __init__(self, name: _Optional[str] = ..., offset: _Optional[int] = ..., length: _Optional[int] = ...) -> None: ...
+
+class RecordingChunk(_message.Message):
+    __slots__ = ("name", "offset", "data", "total_bytes", "eof")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    OFFSET_FIELD_NUMBER: _ClassVar[int]
+    DATA_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_BYTES_FIELD_NUMBER: _ClassVar[int]
+    EOF_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    offset: int
+    data: bytes
+    total_bytes: int
+    eof: bool
+    def __init__(self, name: _Optional[str] = ..., offset: _Optional[int] = ..., data: _Optional[bytes] = ..., total_bytes: _Optional[int] = ..., eof: _Optional[bool] = ...) -> None: ...
+
 class TimeSyncPing(_message.Message):
     __slots__ = ("client_send_ns",)
     CLIENT_SEND_NS_FIELD_NUMBER: _ClassVar[int]
@@ -503,7 +649,7 @@ class Error(_message.Message):
     def __init__(self, code: _Optional[int] = ..., message: _Optional[str] = ...) -> None: ...
 
 class DeviceHealth(_message.Message):
-    __slots__ = ("header", "thermal", "battery_level", "battery_state", "low_power_mode", "pose_hz", "imu_hz", "video_fps", "depth_hz", "video_kbps", "encoder_dropped", "uptime_s", "audio_hz")
+    __slots__ = ("header", "thermal", "battery_level", "battery_state", "low_power_mode", "pose_hz", "imu_hz", "video_fps", "depth_hz", "video_kbps", "encoder_dropped", "uptime_s", "audio_hz", "camera", "session")
     class Thermal(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         THERMAL_UNSPECIFIED: _ClassVar[DeviceHealth.Thermal]
@@ -539,6 +685,8 @@ class DeviceHealth(_message.Message):
     ENCODER_DROPPED_FIELD_NUMBER: _ClassVar[int]
     UPTIME_S_FIELD_NUMBER: _ClassVar[int]
     AUDIO_HZ_FIELD_NUMBER: _ClassVar[int]
+    CAMERA_FIELD_NUMBER: _ClassVar[int]
+    SESSION_FIELD_NUMBER: _ClassVar[int]
     header: Header
     thermal: DeviceHealth.Thermal
     battery_level: float
@@ -552,7 +700,43 @@ class DeviceHealth(_message.Message):
     encoder_dropped: int
     uptime_s: float
     audio_hz: float
-    def __init__(self, header: _Optional[_Union[Header, _Mapping]] = ..., thermal: _Optional[_Union[DeviceHealth.Thermal, str]] = ..., battery_level: _Optional[float] = ..., battery_state: _Optional[_Union[DeviceHealth.BatteryState, str]] = ..., low_power_mode: _Optional[bool] = ..., pose_hz: _Optional[float] = ..., imu_hz: _Optional[float] = ..., video_fps: _Optional[float] = ..., depth_hz: _Optional[float] = ..., video_kbps: _Optional[float] = ..., encoder_dropped: _Optional[int] = ..., uptime_s: _Optional[float] = ..., audio_hz: _Optional[float] = ...) -> None: ...
+    camera: CameraState
+    session: SessionState
+    def __init__(self, header: _Optional[_Union[Header, _Mapping]] = ..., thermal: _Optional[_Union[DeviceHealth.Thermal, str]] = ..., battery_level: _Optional[float] = ..., battery_state: _Optional[_Union[DeviceHealth.BatteryState, str]] = ..., low_power_mode: _Optional[bool] = ..., pose_hz: _Optional[float] = ..., imu_hz: _Optional[float] = ..., video_fps: _Optional[float] = ..., depth_hz: _Optional[float] = ..., video_kbps: _Optional[float] = ..., encoder_dropped: _Optional[int] = ..., uptime_s: _Optional[float] = ..., audio_hz: _Optional[float] = ..., camera: _Optional[_Union[CameraState, _Mapping]] = ..., session: _Optional[_Union[SessionState, _Mapping]] = ...) -> None: ...
+
+class CameraState(_message.Message):
+    __slots__ = ("focus_mode", "lens_position", "adjusting_focus", "iso", "exposure_ms", "exposure_mode", "wb_mode", "wb_temperature_k", "wb_tint", "exposure_bias", "zoom", "torch", "hdr", "low_light_boost", "stabilization")
+    FOCUS_MODE_FIELD_NUMBER: _ClassVar[int]
+    LENS_POSITION_FIELD_NUMBER: _ClassVar[int]
+    ADJUSTING_FOCUS_FIELD_NUMBER: _ClassVar[int]
+    ISO_FIELD_NUMBER: _ClassVar[int]
+    EXPOSURE_MS_FIELD_NUMBER: _ClassVar[int]
+    EXPOSURE_MODE_FIELD_NUMBER: _ClassVar[int]
+    WB_MODE_FIELD_NUMBER: _ClassVar[int]
+    WB_TEMPERATURE_K_FIELD_NUMBER: _ClassVar[int]
+    WB_TINT_FIELD_NUMBER: _ClassVar[int]
+    EXPOSURE_BIAS_FIELD_NUMBER: _ClassVar[int]
+    ZOOM_FIELD_NUMBER: _ClassVar[int]
+    TORCH_FIELD_NUMBER: _ClassVar[int]
+    HDR_FIELD_NUMBER: _ClassVar[int]
+    LOW_LIGHT_BOOST_FIELD_NUMBER: _ClassVar[int]
+    STABILIZATION_FIELD_NUMBER: _ClassVar[int]
+    focus_mode: str
+    lens_position: float
+    adjusting_focus: bool
+    iso: float
+    exposure_ms: float
+    exposure_mode: str
+    wb_mode: str
+    wb_temperature_k: float
+    wb_tint: float
+    exposure_bias: float
+    zoom: float
+    torch: bool
+    hdr: bool
+    low_light_boost: bool
+    stabilization: str
+    def __init__(self, focus_mode: _Optional[str] = ..., lens_position: _Optional[float] = ..., adjusting_focus: _Optional[bool] = ..., iso: _Optional[float] = ..., exposure_ms: _Optional[float] = ..., exposure_mode: _Optional[str] = ..., wb_mode: _Optional[str] = ..., wb_temperature_k: _Optional[float] = ..., wb_tint: _Optional[float] = ..., exposure_bias: _Optional[float] = ..., zoom: _Optional[float] = ..., torch: _Optional[bool] = ..., hdr: _Optional[bool] = ..., low_light_boost: _Optional[bool] = ..., stabilization: _Optional[str] = ...) -> None: ...
 
 class Vec3(_message.Message):
     __slots__ = ("x", "y", "z")
@@ -684,6 +868,44 @@ class AudioChunk(_message.Message):
     data: bytes
     def __init__(self, header: _Optional[_Union[Header, _Mapping]] = ..., encoding: _Optional[_Union[AudioEncoding, str]] = ..., sample_rate: _Optional[int] = ..., channels: _Optional[int] = ..., frame_count: _Optional[int] = ..., data: _Optional[bytes] = ...) -> None: ...
 
+class LocationSample(_message.Message):
+    __slots__ = ("header", "latitude_deg", "longitude_deg", "altitude_m", "ellipsoidal_altitude_m", "horizontal_accuracy_m", "vertical_accuracy_m", "speed_mps", "speed_accuracy_mps", "course_deg", "course_accuracy_deg", "utc_time_ns")
+    HEADER_FIELD_NUMBER: _ClassVar[int]
+    LATITUDE_DEG_FIELD_NUMBER: _ClassVar[int]
+    LONGITUDE_DEG_FIELD_NUMBER: _ClassVar[int]
+    ALTITUDE_M_FIELD_NUMBER: _ClassVar[int]
+    ELLIPSOIDAL_ALTITUDE_M_FIELD_NUMBER: _ClassVar[int]
+    HORIZONTAL_ACCURACY_M_FIELD_NUMBER: _ClassVar[int]
+    VERTICAL_ACCURACY_M_FIELD_NUMBER: _ClassVar[int]
+    SPEED_MPS_FIELD_NUMBER: _ClassVar[int]
+    SPEED_ACCURACY_MPS_FIELD_NUMBER: _ClassVar[int]
+    COURSE_DEG_FIELD_NUMBER: _ClassVar[int]
+    COURSE_ACCURACY_DEG_FIELD_NUMBER: _ClassVar[int]
+    UTC_TIME_NS_FIELD_NUMBER: _ClassVar[int]
+    header: Header
+    latitude_deg: float
+    longitude_deg: float
+    altitude_m: float
+    ellipsoidal_altitude_m: float
+    horizontal_accuracy_m: float
+    vertical_accuracy_m: float
+    speed_mps: float
+    speed_accuracy_mps: float
+    course_deg: float
+    course_accuracy_deg: float
+    utc_time_ns: int
+    def __init__(self, header: _Optional[_Union[Header, _Mapping]] = ..., latitude_deg: _Optional[float] = ..., longitude_deg: _Optional[float] = ..., altitude_m: _Optional[float] = ..., ellipsoidal_altitude_m: _Optional[float] = ..., horizontal_accuracy_m: _Optional[float] = ..., vertical_accuracy_m: _Optional[float] = ..., speed_mps: _Optional[float] = ..., speed_accuracy_mps: _Optional[float] = ..., course_deg: _Optional[float] = ..., course_accuracy_deg: _Optional[float] = ..., utc_time_ns: _Optional[int] = ...) -> None: ...
+
+class BarometerSample(_message.Message):
+    __slots__ = ("header", "pressure_pa", "relative_altitude_m")
+    HEADER_FIELD_NUMBER: _ClassVar[int]
+    PRESSURE_PA_FIELD_NUMBER: _ClassVar[int]
+    RELATIVE_ALTITUDE_M_FIELD_NUMBER: _ClassVar[int]
+    header: Header
+    pressure_pa: float
+    relative_altitude_m: float
+    def __init__(self, header: _Optional[_Union[Header, _Mapping]] = ..., pressure_pa: _Optional[float] = ..., relative_altitude_m: _Optional[float] = ...) -> None: ...
+
 class Gap(_message.Message):
     __slots__ = ("header", "reason")
     HEADER_FIELD_NUMBER: _ClassVar[int]
@@ -693,7 +915,7 @@ class Gap(_message.Message):
     def __init__(self, header: _Optional[_Union[Header, _Mapping]] = ..., reason: _Optional[str] = ...) -> None: ...
 
 class DataMessage(_message.Message):
-    __slots__ = ("imu", "pose", "video", "depth", "gap", "config_changed", "health", "audio")
+    __slots__ = ("imu", "pose", "video", "depth", "gap", "config_changed", "health", "audio", "location", "barometer")
     IMU_FIELD_NUMBER: _ClassVar[int]
     POSE_FIELD_NUMBER: _ClassVar[int]
     VIDEO_FIELD_NUMBER: _ClassVar[int]
@@ -702,6 +924,8 @@ class DataMessage(_message.Message):
     CONFIG_CHANGED_FIELD_NUMBER: _ClassVar[int]
     HEALTH_FIELD_NUMBER: _ClassVar[int]
     AUDIO_FIELD_NUMBER: _ClassVar[int]
+    LOCATION_FIELD_NUMBER: _ClassVar[int]
+    BAROMETER_FIELD_NUMBER: _ClassVar[int]
     imu: ImuSample
     pose: PoseSample
     video: VideoFrame
@@ -710,4 +934,6 @@ class DataMessage(_message.Message):
     config_changed: ConfigChanged
     health: DeviceHealth
     audio: AudioChunk
-    def __init__(self, imu: _Optional[_Union[ImuSample, _Mapping]] = ..., pose: _Optional[_Union[PoseSample, _Mapping]] = ..., video: _Optional[_Union[VideoFrame, _Mapping]] = ..., depth: _Optional[_Union[DepthFrame, _Mapping]] = ..., gap: _Optional[_Union[Gap, _Mapping]] = ..., config_changed: _Optional[_Union[ConfigChanged, _Mapping]] = ..., health: _Optional[_Union[DeviceHealth, _Mapping]] = ..., audio: _Optional[_Union[AudioChunk, _Mapping]] = ...) -> None: ...
+    location: LocationSample
+    barometer: BarometerSample
+    def __init__(self, imu: _Optional[_Union[ImuSample, _Mapping]] = ..., pose: _Optional[_Union[PoseSample, _Mapping]] = ..., video: _Optional[_Union[VideoFrame, _Mapping]] = ..., depth: _Optional[_Union[DepthFrame, _Mapping]] = ..., gap: _Optional[_Union[Gap, _Mapping]] = ..., config_changed: _Optional[_Union[ConfigChanged, _Mapping]] = ..., health: _Optional[_Union[DeviceHealth, _Mapping]] = ..., audio: _Optional[_Union[AudioChunk, _Mapping]] = ..., location: _Optional[_Union[LocationSample, _Mapping]] = ..., barometer: _Optional[_Union[BarometerSample, _Mapping]] = ...) -> None: ...

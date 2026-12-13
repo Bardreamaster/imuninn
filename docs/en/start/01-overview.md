@@ -17,7 +17,7 @@ All three receive the same messages (`imuninn.proto`); only the transport differ
 | Stream | Content | Typical rate |
 | --- | --- | --- |
 | `ar_pose` | ARKit pose (right-handed, Y up, camera looks down −Z) + camera intrinsics + tracking state | 60 Hz |
-| `imu` | Acceleration + angular rate (CoreMotion fused, or raw sensors) | 100–200 Hz |
+| `imu` | Acceleration + angular rate (CoreMotion fused, or raw sensors) | 100 Hz (iPhone); as fast as the sensors go on Android (400 Hz on a Pixel 10a) |
 | `rgb` | H.264 video, intrinsics and `rotation_deg` on every frame | 30–60 fps |
 | `depth` | LiDAR depth 256×192, millimetres + confidence, LZ4 | 60 Hz (Pro models) |
 | `health` | Thermal state, battery, phone-side frame rates, encoder drops | 0.2–5 Hz |

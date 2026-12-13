@@ -42,6 +42,8 @@ public class MuninnCoreModule: Module {
           "videoHz": s.videoHz,
           "depthHz": s.depthHz,
           "audioHz": s.audioHz,
+          "gpsHz": s.gpsHz,
+          "baroHz": s.baroHz,
           "videoKbps": s.videoKbps,
           "encoderDropped": Int(s.encoderDropped),
           "frameWidth": s.frameWidth,
@@ -54,6 +56,7 @@ public class MuninnCoreModule: Module {
           "blackScreen": s.blackScreen,
           "writer": s.writer,
           "lastError": s.lastError,
+          "camera": s.camera.map(cameraStateDict) ?? NSNull(),
         ])
       }
       self.manager.onConfigChanged = { [weak self] cfg in

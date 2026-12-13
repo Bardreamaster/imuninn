@@ -41,6 +41,8 @@ const zh = {
   "video": "视频",
   "depth": "深度",
   "audio": "音频",
+  "gps": "GPS",
+  "baro": "气压计",
   "encoder.drops": "编码丢帧",
   "recording": "录制中",
   "start": "开始采集",
@@ -54,6 +56,7 @@ const zh = {
   "fullscreen": "全屏",
   "preview.compact": "小窗",
   "preview.tall": "大窗",
+  "preview.paused": "预览已暂停以省电 · 点按恢复",
   "exit.fullscreen": "退出全屏",
   // config
   "config": "配置",
@@ -107,6 +110,8 @@ const zh = {
   "p.audio.sample_format": "采样格式",
   "p.audio.chunk_ms": "分块时长",
   "p.audio.processing": "输入处理（raw = 无自动增益 / 降噪）",
+  "p.gps.accuracy": "定位精度（越高越耗电）",
+  "p.baro.rate_hz": "气压计频率",
 };
 
 const en: Record<keyof typeof zh, string | ((...a: any[]) => string)> = {
@@ -142,6 +147,8 @@ const en: Record<keyof typeof zh, string | ((...a: any[]) => string)> = {
   "video": "Video",
   "depth": "Depth",
   "audio": "Audio",
+  "gps": "GPS",
+  "baro": "Barometer",
   "encoder.drops": "Encoder drops",
   "recording": "Recording",
   "start": "Start capture",
@@ -155,6 +162,7 @@ const en: Record<keyof typeof zh, string | ((...a: any[]) => string)> = {
   "fullscreen": "Full screen",
   "preview.compact": "Small",
   "preview.tall": "Large",
+  "preview.paused": "Preview paused to save power · tap to resume",
   "exit.fullscreen": "Exit full screen",
   "config": "Configuration",
   "restart.note": "parameters restart the capture session; lens / camera format only show in camera mode",
@@ -205,6 +213,8 @@ const en: Record<keyof typeof zh, string | ((...a: any[]) => string)> = {
   "p.audio.sample_format": "Sample format",
   "p.audio.chunk_ms": "Chunk length",
   "p.audio.processing": "Input processing (raw = no AGC / noise suppression)",
+  "p.gps.accuracy": "Location accuracy (higher uses more power)",
+  "p.baro.rate_hz": "Barometer rate",
 };
 
 const dicts = { zh, en };

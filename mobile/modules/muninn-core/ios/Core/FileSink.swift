@@ -56,12 +56,13 @@ public final class FileSink {
     queue.async { [weak self] in self?.handle?.write(frame) }
   }
 
-  public static func recordings() -> [(name: String, bytes: UInt64)] {
+  public static func recordings() -> [(name: String, bytes: UInt64, modified: Date)] {
     let fm = FileManager.default
-    let items = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+    let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+    let items = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys)) ?? []
     return items.filter { $0.pathExtension == "imuninn" }.map {
-      let size = (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-      return ($0.lastPathComponent, UInt64(size))
+      let v = try? $0.resourceValues(forKeys: Set(keys))
+      return ($0.lastPathComponent, UInt64(v?.fileSize ?? 0), v?.contentModificationDate ?? Date(timeIntervalSince1970: 0))
     }.sorted { $0.name > $1.name }
   }
 }

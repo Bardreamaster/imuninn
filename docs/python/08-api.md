@@ -8,9 +8,9 @@ Public API of the `imuninn` package, generated from the docstrings. Start with `
 
 iMuninn PC-side client API. The phone is the server; PCs connect to it.
 
-Re-exported for convenience: `discover`, `connect`, `Device`, `Phone`, `LeaseError` (documented in their modules below).
+Re-exported for convenience: `discover`, `connect`, `Device`, `Phone`, `LeaseError`, `PhoneError` (documented in their modules below).
 
-- `PROTOCOL_VERSION` = `7`
+- `PROTOCOL_VERSION` = `9`
 - `SERVICE_TYPE` = `'_imuninn._tcp.local.'`
 - `DEFAULT_CONTROL_PORT` = `7420`
 
@@ -51,7 +51,7 @@ Args:
     host: Phone address (IPv4, IPv6 or hostname).
     port: Control WebSocket port (default 7420).
     name: Client name shown on the phone; defaults to this machine's hostname.
-    data_transport: ``"tcp"`` (video / depth on TCP, pose / IMU / health on UDP)
+    data_transport: ``"tcp"`` (video / depth / audio on TCP, pose / IMU / health / GPS / barometer on UDP)
         or ``"websocket"`` (everything on one WebSocket; the browser path).
     frames: ``"unified"`` (default): ``ar_pose`` / ``imu`` samples arrive as
         `Pose` / `Imu` in the unified
@@ -151,34 +151,100 @@ Choose which streams this client receives (all are subscribed after `open`).
 #### `Device.start`
 
 ```python
-def start() -> None
+def start() -> pb.SessionState | None
 ```
 
 Start the capture session on the phone (camera / ARKit / IMU).
 
+Returns the phone's resulting `session_state` (protocol v8; ``None`` from older
+phones, which do not acknowledge). Raises `LeaseError` while another
+client holds the write lease.
+
 #### `Device.stop`
 
 ```python
-def stop() -> None
+def stop() -> pb.SessionState | None
 ```
 
-Stop the capture session on the phone.
+Stop the capture session on the phone; returns the resulting session state (v8).
 
 #### `Device.start_recording`
 
 ```python
-def start_recording() -> None
+def start_recording() -> pb.SessionState | None
 ```
 
 Start a phone-side recording (``.imuninn`` file in the app's Documents).
 
+Returns the resulting session state (v8), whose ``recording_file`` names the new file;
+raises `PhoneError` if the phone could not create it.
+
 #### `Device.stop_recording`
 
 ```python
-def stop_recording() -> None
+def stop_recording() -> pb.SessionState | None
 ```
 
-Stop the phone-side recording.
+Stop the phone-side recording; returns the resulting session state (v8).
+
+#### `Device.session_state` (property -> pb.SessionState | None)
+
+What the phone's status screen shows (protocol v8): session / preview running, mode,
+tracking, recording file and size, last error, lease holder and the connected clients.
+
+Updated when the phone broadcasts a change (an ``"session"`` event, see `on`) and
+with every health report (counters). ``None`` before the first one or on older phones.
+
+#### `Device.phone_profiles`
+
+```python
+def phone_profiles() -> list[str]
+```
+
+Names of the configuration profiles stored on the phone (v8).
+
+#### `Device.save_phone_profile`
+
+```python
+def save_phone_profile(name: str) -> list[str]
+```
+
+Store the current config on the phone as profile ``name`` (overwrites); returns the list.
+
+#### `Device.apply_phone_profile`
+
+```python
+def apply_phone_profile(name: str) -> pb.ConfigResult
+```
+
+Apply a profile stored on the phone; returns the per-field result like `set_config`.
+
+#### `Device.delete_phone_profile`
+
+```python
+def delete_phone_profile(name: str) -> list[str]
+```
+
+Delete a profile stored on the phone; returns the remaining names.
+
+#### `Device.list_recordings`
+
+```python
+def list_recordings() -> list[pb.RecordingInfo]
+```
+
+The phone's local recordings (name, bytes, modified_unix_ms, active), newest first (v8).
+
+#### `Device.download_recording`
+
+```python
+def download_recording(name: str, dest: str | Path | None = None, progress: Callable[[int, int], None] | None = None) -> Path
+```
+
+Download a phone recording to ``dest`` (default: ``./<name>``); returns the path.
+
+``progress(done_bytes, total_bytes)`` is called after every 256 KiB chunk. The file being
+recorded right now is refused (`PhoneError`, code 409); stop recording first.
 
 #### `Device.time_sync`
 
@@ -191,6 +257,9 @@ Re-estimate the clock offset (NTP-style, lowest RTT of 8 rounds); returns it in 
 #### `Device.health` (property -> pb.DeviceHealth | None)
 
 Latest DeviceHealth broadcast (thermal state, battery, phone-side rates), every 5 s.
+
+From protocol v8 it also carries ``camera`` (the camera's actual focus / exposure / white
+balance / zoom / torch state, unset when no camera runs) and ``session`` (the session state).
 
 #### `Device.lease_holder` (property -> str)
 
@@ -251,7 +320,8 @@ def on(stream: str, cb: Callable, frames: str | None = None) -> None
 ```
 
 Callback for a stream id ("imu", "ar_pose", "rgb"), "*" for all
-(cb(stream, sample)), or "__event__" for connected/config/disconnected.
+(cb(stream, sample)), or "__event__" for connected / config / lease / session /
+disconnected ("session": `session_state` changed).
 ``frames`` overrides the device's ``frames`` mode for this callback.
 
 #### `Device.iter`
@@ -264,7 +334,7 @@ Iterate over incoming samples.
 
 Args:
     stream: A stream id (``"imu"``, ``"ar_pose"``, ``"rgb"``, ``"depth"``,
-        ``"health"``, ``"audio"``) to yield its samples, or ``None`` for ``(stream, sample)``
+        ``"health"``, ``"audio"``, ``"gps"``, ``"baro"``) to yield its samples, or ``None`` for ``(stream, sample)``
         tuples of every stream.
     maxsize: Queue depth; when the consumer falls behind, newer samples are
         dropped rather than blocking the client.
@@ -363,7 +433,7 @@ Call ``cb(DataMessage)`` for every sample, on the event loop thread.
 def add_event_listener(cb: Callable[[str], None]) -> None
 ```
 
-Events: "connected", "config", "disconnected".
+Events: "connected", "config", "lease", "session" (SessionState changed, v8), "disconnected".
 
 #### `PhoneClient.connect`
 
@@ -469,34 +539,93 @@ Subscribe to (or unsubscribe from) the given stream ids.
 #### `PhoneClient.start`
 
 ```python
-async def start() -> None
+async def start() -> pb.SessionState | None
 ```
 
-Start the capture session on the phone.
+Start the capture session; returns the phone's resulting SessionState (v8; None on older phones).
 
 #### `PhoneClient.stop`
 
 ```python
-async def stop() -> None
+async def stop() -> pb.SessionState | None
 ```
 
-Stop the capture session on the phone.
+Stop the capture session; returns the resulting SessionState (v8).
+
+#### `PhoneClient.phone_profiles`
+
+```python
+async def phone_profiles() -> list[str]
+```
+
+Names of the profiles stored on the phone (the phone UI's list).
+
+#### `PhoneClient.save_phone_profile`
+
+```python
+async def save_phone_profile(name: str) -> list[str]
+```
+
+Save the phone's current config on the phone as ``name``; returns the new list. Needs the lease.
+
+#### `PhoneClient.apply_phone_profile`
+
+```python
+async def apply_phone_profile(name: str) -> pb.ConfigResult
+```
+
+Apply a phone-stored profile; same per-field result as `set_config`. Needs the lease.
+
+#### `PhoneClient.delete_phone_profile`
+
+```python
+async def delete_phone_profile(name: str) -> list[str]
+```
+
+Delete a phone-stored profile; returns the new list. Needs the lease.
+
+#### `PhoneClient.list_recordings`
+
+```python
+async def list_recordings() -> list[pb.RecordingInfo]
+```
+
+The phone's local recordings, newest first (``active`` = being written).
+
+#### `PhoneClient.read_recording`
+
+```python
+async def read_recording(name: str, offset: int = 0, length: int = RECORDING_CHUNK) -> pb.RecordingChunk
+```
+
+One chunk of a recording (pull-based download).
+
+#### `PhoneClient.download_recording`
+
+```python
+async def download_recording(name: str, dest, chunk: int = RECORDING_CHUNK, progress: Callable[[int, int], None] | None = None) -> int
+```
+
+Copy a recording to the local path ``dest``; returns its size.
+
+``progress(done, total)`` is called after every chunk. The phone refuses the file it is
+recording right now (`PhoneError` code 409).
 
 #### `PhoneClient.start_recording`
 
 ```python
-async def start_recording() -> None
+async def start_recording() -> pb.SessionState | None
 ```
 
-Start a phone-side recording.
+Start a phone-side recording; returns the resulting SessionState (v8).
 
 #### `PhoneClient.stop_recording`
 
 ```python
-async def stop_recording() -> None
+async def stop_recording() -> pb.SessionState | None
 ```
 
-Stop the phone-side recording.
+Stop the phone-side recording; returns the resulting SessionState (v8).
 
 #### `PhoneClient.time_sync`
 
@@ -537,6 +666,14 @@ class LeaseError
 ```
 
 Raised when another client holds the configuration lease (phone replied 409).
+
+### `PhoneError`
+
+```python
+class PhoneError
+```
+
+The phone answered a request with an ``Error`` (``code`` is its HTTP-like code).
 
 
 ## `imuninn.depth`

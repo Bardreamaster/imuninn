@@ -6,7 +6,7 @@ import type { ExpoConfig } from "expo/config";
 const dev = process.env.APP_VARIANT === "dev";
 const appId = "com.weijinqi.projects.imuninn" + (dev ? ".dev" : "");
 
-const version = "0.3.0";
+const version = "0.4.0";
 // Android versionCode from the version (0.3.0 -> 300, 1.12.4 -> 11204): an APK only installs
 // over an older one when this number does not go down.
 const [major, minor, patch] = version.split(".").map(Number);
@@ -22,7 +22,7 @@ const config: ExpoConfig = {
     bundleIdentifier: appId,
     appleTeamId: "NHCF5WN8GK",
     supportsTablet: false,
-    buildNumber: "4",
+    buildNumber: "5",
     // Keep screen on while streaming; background capture is a platform limit (§11).
     infoPlist: {
       // Only Apple-provided TLS/none: no export-compliance questions on each upload.

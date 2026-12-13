@@ -91,7 +91,7 @@ def make_synthetic_mcap(path, seconds: float = 2.0, with_video: bool = True) -> 
     frames = _h264_frames(int(seconds * 10)) if with_video else []
     info = pb.DeviceInfo(device_id="synthetic", device_name="Synthetic iPhone", model="iPhone18,1",
                          platform=pb.PLATFORM_IOS, protocol_version=3, has_lidar=True)
-    counts = {"pose": 0, "imu": 0, "depth": 0, "health": 0, "video": 0, "audio": 0}
+    counts = {"pose": 0, "imu": 0, "depth": 0, "health": 0, "video": 0, "audio": 0, "gps": 0, "baro": 0}
     ns = lambda t: int(t * 1e9)  # noqa: E731
     with McapRecorder(path, info, clock_offset_ns=1_700_000_000_000_000_000) as rec:
         rec.write_config(pb.DeviceConfig(config_version=1, mode=pb.SESSION_MODE_AR,
@@ -143,12 +143,24 @@ def make_synthetic_mcap(path, seconds: float = 2.0, with_video: bool = True) -> 
                 rec.write(m)
             if abs(t % 1) < 1e-6:
                 m = pb.DataMessage()
+                m.location.header.CopyFrom(hdr("gps", "gps"))
+                m.location.latitude_deg, m.location.longitude_deg = 44.4949 + 1e-5 * t, 11.3426
+                m.location.altitude_m, m.location.horizontal_accuracy_m, m.location.speed_mps = 54.0, 4.5, 1.2
+                rec.write(m)
+                m = pb.DataMessage()
+                m.barometer.header.CopyFrom(hdr("baro", "baro"))
+                m.barometer.pressure_pa, m.barometer.relative_altitude_m = 101325.0 - 12 * t, 1.0 * t
+                rec.write(m)
+            if abs(t % 1) < 1e-6:
+                m = pb.DataMessage()
                 m.health.header.CopyFrom(hdr("health", "health"))
                 m.health.thermal = pb.DeviceHealth.THERMAL_FAIR if t >= 1 else pb.DeviceHealth.THERMAL_NOMINAL
                 m.health.battery_level = 0.8
                 m.health.battery_state = pb.DeviceHealth.BATTERY_CHARGING
                 m.health.pose_hz, m.health.imu_hz, m.health.video_fps, m.health.depth_hz = 30, 100, 10, 5
                 m.health.video_kbps = 1200
+                m.health.camera.focus_mode = "locked"
+                m.health.camera.lens_position = 0.42
                 rec.write(m)
             if frames and abs((t * 10) % 1) < 1e-6:
                 i = int(round(t * 10))
@@ -183,6 +195,7 @@ def test_replay_to_rrd(tmp_path, video):
     assert c["ar_pose"] == made["pose"] and c["imu"] == made["imu"]
     assert c["depth"] == made["depth"] and c["health"] == made["health"]
     assert c["rgb"] == made["video"] and c["audio"] == made["audio"] > 0
+    assert c["gps"] == made["gps"] > 0 and c["baro"] == made["baro"] > 0
     rr.disconnect()
     assert rrd.stat().st_size > 10_000
 
@@ -207,10 +220,11 @@ def test_sink_entities_and_timelines(tmp_path):
     sink.flush()
     assert sink._traj and len(sink._traj) >= 2
     assert sink._tracking == pb.TRACKING_STATE_NORMAL and sink._thermal == pb.DeviceHealth.THERMAL_NOMINAL
+    assert sink._focus_mode == "locked"
     rec.disconnect()
     paths = rrd.read_bytes()
     for ent in (b"world/dev_a/trajectory", b"world/dev_a/depth/image", b"world/dev_a/depth_points",
-                b"plots/dev_a/imu/accel", b"events/dev_a"):
+                b"plots/dev_a/imu/accel", b"plots/dev_a/health/lens_position", b"events/dev_a"):
         assert ent in paths, ent
 
 

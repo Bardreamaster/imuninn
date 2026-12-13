@@ -24,7 +24,7 @@ claude mcp add imuninn -- imuninn-mcp
 | `list_phones(timeout)` | Bonjour 发现手机（名字、地址） |
 | `connect(target)` | 连接（名字 / IP / IP:端口 / 空 = 第一台），返回设备信息、全部参数定义（类型、范围、当前值）和当前配置 |
 | `disconnect()` | 断开 |
-| `status()` | 连接状态、租约持有者、每个流的计数 / 丢包 / 速率、当前配置 |
+| `status()` | 连接状态、租约持有者、每个流的计数 / 丢包 / 速率、当前配置；协议 v8 起还有手机的会话状态（是否在跑、录制、错误、客户端）和相机实际的对焦 / 曝光 / 白平衡 |
 | `start_session()` / `stop_session()` | 开始 / 停止采集 |
 | `set_param(key, value)` | 改一个参数：`session.mode`、`session.<参数>`（如 `session.black_screen`：长时间采集时让手机熄屏省电）、`<流>.enabled`、`<流>.<参数>` |
 | `list_profiles()` / `apply_profile(name_or_path)` | 内置或 YAML 预设 |

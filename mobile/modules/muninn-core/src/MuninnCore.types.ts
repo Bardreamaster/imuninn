@@ -49,6 +49,8 @@ export interface StatusEvent {
   videoHz: number;
   depthHz: number;
   audioHz: number;
+  gpsHz: number;
+  baroHz: number;
   videoKbps: number;
   encoderDropped: number;
   /** Current video format in sensor orientation (width > height). 0 when unknown. */
@@ -64,6 +66,34 @@ export interface StatusEvent {
   /** Config lease holder (PC client name); empty when free. */
   writer: string;
   lastError: string;
+  /** Actual state of the active camera read back from the device (same as DeviceHealth.camera); null when no camera runs. */
+  camera: CameraState | null;
+}
+
+/** What the capture device is really doing, which can differ from the requested rgb.* settings. */
+export interface CameraState {
+  /** "continuous_auto" | "auto" | "locked" | "unknown" */
+  focusMode: string;
+  /** 0..1 like rgb.lens_position (0 near, 1 far); -1 unknown. */
+  lensPosition: number;
+  adjustingFocus: boolean;
+  iso: number;
+  exposureMs: number;
+  /** "continuous_auto" | "auto" | "locked" | "custom" | "off" | "unknown" */
+  exposureMode: string;
+  /** "continuous_auto" | "auto" | "locked" | "off" | "unknown" */
+  wbMode: string;
+  /** Kelvin; 0 unknown. */
+  wbTemperatureK: number;
+  wbTint: number;
+  /** Exposure compensation actually applied (EV). */
+  exposureBias: number;
+  zoom: number;
+  torch: boolean;
+  hdr: boolean;
+  lowLightBoost: boolean;
+  /** "off" | "standard" | "cinematic" | "auto" | "" (unknown / AR mode) */
+  stabilization: string;
 }
 
 export type ParamKind = "bool" | "int" | "float" | "enum" | "string" | "unknown";
