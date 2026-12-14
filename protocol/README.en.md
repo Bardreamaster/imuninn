@@ -2,7 +2,7 @@
 
 [中文](README.md)
 
-`imuninn.proto` is the single source of truth for the phone, the PC and every language binding. A protocol change updates all sides in one commit and bumps `VERSION`.
+The phone, the PC and every language binding generate their code from `imuninn.proto`. A protocol change updates all sides in one commit and bumps `VERSION`.
 
 Field reference (generated): `docs/protocol/messages.md`.
 

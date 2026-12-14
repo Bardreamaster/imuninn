@@ -45,7 +45,7 @@ imuninn web                   # browser viewer at http://localhost:7430
 ## Repository layout
 
 ```
-protocol/   imuninn.proto, protocol spec, VERSION (single source of truth)
+protocol/   imuninn.proto, protocol spec, VERSION
 mobile/     Expo app; the native data path lives in modules/muninn-core/
 host/       PC side: python/ (PyPI package imuninn: client API, CLI, MCP server), cpp/, web/ (browser viewer),
             ros2/ (ROS 2 package imuninn_ros)

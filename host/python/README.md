@@ -1,6 +1,6 @@
 # imuninn
 
-Python client for [iMuninn](https://imuninn.projects.weijinqi.com): an iPhone and Android app that turns your phone into a perception device for robots — camera (H.264), IMU, ARKit / ARCore 6-DoF pose with per-frame intrinsics, LiDAR depth — served over the LAN with a Protobuf protocol. This package discovers phones, connects, configures them, receives and decodes the streams, records MCAP and visualises in Rerun.
+Python client for [iMuninn](https://imuninn.projects.weijinqi.com): an iPhone and Android app that turns your phone into a perception device for robots. It serves camera (H.264), IMU, ARKit / ARCore 6-DoF pose with per-frame intrinsics and LiDAR depth over the LAN with a Protobuf protocol. This package discovers phones, connects, configures them, receives and decodes the streams, records MCAP and visualises in Rerun.
 
 - Documentation: [中文](https://imuninn.projects.weijinqi.com/python/) · [English](https://imuninn.projects.weijinqi.com/en/python/)
 - Source: <https://github.com/Bardreamaster/imuninn> (`host/python`)

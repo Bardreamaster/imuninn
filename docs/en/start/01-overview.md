@@ -1,8 +1,8 @@
 # What iMuninn is
 
-iMuninn turns your phone into a perception device for robots: camera (H.264), IMU, ARKit / ARCore 6-DoF pose with per-frame intrinsics and LiDAR depth, sent over the LAN (Wi‑Fi or USB) with a Protobuf protocol. The phone is the server; receivers connect to it, several at once if you like.
+iMuninn turns your phone into a perception device for robots: camera (H.264), IMU, ARKit / ARCore 6-DoF pose with per-frame intrinsics and LiDAR depth, sent over the LAN (Wi‑Fi or USB) with a Protobuf protocol. The phone is the server; receivers connect to it, and several can connect at once.
 
-On a robot, one phone is a complete sensor stack: camera, depth, IMU, pose and GPS in one device, on one clock.
+On a robot, a phone is a sensor stack: camera, depth, IMU, pose and GPS, with timestamps from one clock.
 
 ## Three ways to receive
 

@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-`imuninn.proto` 是手机端、PC 端、所有语言绑定的唯一真相源。改协议时三端在同一个 commit 中同步更新，并 bump `VERSION`。
+手机端、PC 端和各语言绑定都按 `imuninn.proto` 生成代码。改协议时三端在同一个 commit 中同步更新，并 bump `VERSION`。
 
 消息字段参考（生成）：`docs/protocol/messages.md`。
 

@@ -1,6 +1,6 @@
 # Phone teleoperation: ARKit 6-DoF pose as a robot controller
 
-ARKit and ARCore track a phone's position and orientation in the room using only the phone's own camera and IMU. That makes a phone a cheap 6-DoF input device: hold it, move it, and a robot arm's end effector or a simulated camera follows. iMuninn streams that pose to Python at 60 Hz, along with the video the phone sees, so the same device can drive the robot and record the demonstration.
+ARKit and ARCore track a phone's position and orientation in the room using only the phone's own camera and IMU. A phone can therefore serve as a cheap 6-DoF input device: hold it, move it, and a robot arm's end effector or a simulated camera follows. iMuninn streams that pose to Python at 60 Hz together with the video the phone sees, so you can record the demonstration at the same time.
 
 ## Get the pose
 

@@ -35,7 +35,7 @@ Browsers cannot open raw TCP / UDP, so protocol v5 gives the phone a browser pat
 
 ## Controlling the phone
 
-The page is a full client, not only a viewer: everything the Python client can do to the phone is here too (on a direct connection).
+Besides showing the data, the page can control the phone: everything the Python client can do to it is here too (on a direct connection).
 
 | Feature | Where on the page | Python equivalent |
 | --- | --- | --- |

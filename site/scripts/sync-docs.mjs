@@ -219,7 +219,7 @@ ${homeJsonLd("")}
 template: splash
 hero:
   title: iMuninn
-  tagline: 把手机变成机器人的感知终端 —— 相机、IMU、ARKit / ARCore 位姿、LiDAR 深度，Protobuf 协议，Python / Web / C++ 接收。
+  tagline: 把手机变成机器人的感知终端：相机、IMU、ARKit / ARCore 位姿、LiDAR 深度，Protobuf 协议，Python / Web / C++ 接收。
   actions:
     - text: 开始使用
       link: /start/overview/
@@ -235,32 +235,32 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 <CardGrid>
   <LinkCard title="Python 包" description="pip install imuninn：脚本、数据集、Rerun、MCAP、MCP。" href="/python/quickstart/" />
-  <LinkCard title="Web 查看器" description="浏览器打开即看，不装任何东西。" href="/web/web-viewer/" />
+  <LinkCard title="Web 查看器" description="在浏览器里打开，不用安装。" href="/web/web-viewer/" />
   <LinkCard title="C++ 库" description="无依赖，实时控制程序直接链接。" href="/cpp/cpp-client/" />
 </CardGrid>
 
 <CardGrid stagger>
   <Card title="低延迟" icon="rocket">USB 直连：IMU 2.6 ms、位姿 39 ms、视频 49 ms；60 Hz 位姿 / 100 Hz IMU / 60 fps H.264 / 60 Hz 深度同时零丢包。</Card>
   <Card title="一套协议" icon="document">Protobuf 定义所有消息，手机是服务端，PC 用 Python、C++ 或浏览器接入。</Card>
-  <Card title="可录可放" icon="open-book">原样录成 MCAP，回放到 Rerun；数据集格式就是协议本身。</Card>
-  <Card title="远程配置" icon="setting">参数自描述；PC、手机界面、YAML 预设、MCP 工具改的是同一份配置。</Card>
+  <Card title="可录可放" icon="open-book">录成 MCAP，消息格式与协议相同，可以在 Rerun 里回放。</Card>
+  <Card title="远程配置" icon="setting">参数自描述，可以从 PC、手机界面、YAML 预设或 MCP 工具修改。</Card>
 </CardGrid>
 `;
 const enHome = zhHome
   .replace(`title: ${JSON.stringify(HOME.zh.title)}`, `title: ${JSON.stringify(HOME.en.title)}`)
   .replace(`description: ${JSON.stringify(HOME.zh.description)}`, `description: ${JSON.stringify(HOME.en.description)}`)
   .replace(homeJsonLd(""), homeJsonLd("en/"))
-  .replace("tagline: 把手机变成机器人的感知终端 —— 相机、IMU、ARKit / ARCore 位姿、LiDAR 深度，Protobuf 协议，Python / Web / C++ 接收。", "tagline: Turn your phone into a perception device for robots - camera, IMU, ARKit / ARCore pose, LiDAR depth, a Protobuf protocol, received from Python, a browser or C++.")
+  .replace("tagline: 把手机变成机器人的感知终端：相机、IMU、ARKit / ARCore 位姿、LiDAR 深度，Protobuf 协议，Python / Web / C++ 接收。", "tagline: Turn your phone into a perception device for robots. Camera, IMU, ARKit / ARCore pose, LiDAR depth, a Protobuf protocol, received from Python, a browser or C++.")
   .replace("text: 开始使用\n      link: /start/overview/", "text: Get started\n      link: /en/start/overview/")
   .replace("link: /python/install/", "link: /en/python/install/")
   .replace("## 三种接收方式", "## Three ways to receive")
   .replace('title="Python 包" description="pip install imuninn：脚本、数据集、Rerun、MCAP、MCP。" href="/python/quickstart/"', 'title="Python package" description="pip install imuninn: scripts, datasets, Rerun, MCAP, MCP." href="/en/python/quickstart/"')
-  .replace('title="Web 查看器" description="浏览器打开即看，不装任何东西。" href="/web/web-viewer/"', 'title="Web viewer" description="Open it in a browser, nothing to install." href="/web/web-viewer/"')
+  .replace('title="Web 查看器" description="在浏览器里打开，不用安装。" href="/web/web-viewer/"', 'title="Web viewer" description="Open it in a browser, nothing to install." href="/web/web-viewer/"')
   .replace('title="C++ 库" description="无依赖，实时控制程序直接链接。" href="/cpp/cpp-client/"', 'title="C++ library" description="Dependency-free, links straight into real-time programs." href="/cpp/cpp-client/"')
   .replace('<Card title="低延迟" icon="rocket">USB 直连：IMU 2.6 ms、位姿 39 ms、视频 49 ms；60 Hz 位姿 / 100 Hz IMU / 60 fps H.264 / 60 Hz 深度同时零丢包。</Card>', '<Card title="Low latency" icon="rocket">Over USB: IMU 2.6 ms, pose 39 ms, video 49 ms; 60 Hz pose, 100 Hz IMU, 60 fps H.264 and 60 Hz depth at once with no drops.</Card>')
   .replace('<Card title="一套协议" icon="document">Protobuf 定义所有消息，手机是服务端，PC 用 Python、C++ 或浏览器接入。</Card>', '<Card title="One protocol" icon="document">Protobuf defines every message; the phone is the server, receive from Python, C++ or a browser.</Card>')
-  .replace('<Card title="可录可放" icon="open-book">原样录成 MCAP，回放到 Rerun；数据集格式就是协议本身。</Card>', '<Card title="Record and replay" icon="open-book">Recorded as-is to MCAP, replayed in Rerun; the dataset format is the protocol itself.</Card>')
-  .replace('<Card title="远程配置" icon="setting">参数自描述；PC、手机界面、YAML 预设、MCP 工具改的是同一份配置。</Card>', '<Card title="Remote configuration" icon="setting">Self-describing parameters; the PC, the phone UI, YAML profiles and MCP tools edit one configuration.</Card>');
+  .replace('<Card title="可录可放" icon="open-book">录成 MCAP，消息格式与协议相同，可以在 Rerun 里回放。</Card>', '<Card title="Record and replay" icon="open-book">Recorded to MCAP in the same message format as the protocol, and replayed in Rerun.</Card>')
+  .replace('<Card title="远程配置" icon="setting">参数自描述，可以从 PC、手机界面、YAML 预设或 MCP 工具修改。</Card>', '<Card title="Remote configuration" icon="setting">Self-describing parameters, changed from the PC, the phone UI, YAML profiles or MCP tools.</Card>');
 // "What people use it for": links to the guide pages, only when that section exists in this build.
 const guide = (slug) => emitted.has(`/guides/${slug}/`);
 const useCases = (en) => {
