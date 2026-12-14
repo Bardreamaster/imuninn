@@ -2,7 +2,7 @@
 
 [中文](README.zh-CN.md)
 
-Turn a phone into a portable multimodal sensor node: camera (H.264), IMU, ARKit / ARCore pose with per-frame intrinsics and LiDAR depth, streamed live to a PC over Wi‑Fi or USB with a Protobuf protocol, and handed to robot programs, algorithms and data-collection pipelines through Python, C++, ROS 2 or a browser.
+Turn your phone into a perception device for robots: camera (H.264), IMU, ARKit / ARCore pose with per-frame intrinsics and LiDAR depth, streamed live to a PC over Wi‑Fi or USB with a Protobuf protocol, and handed to robot programs, algorithms and data-collection pipelines through Python, C++, ROS 2 or a browser.
 
 - iOS app: [App Store](https://apps.apple.com/app/id6832343388)
 - Android app: APK on [GitHub Releases](https://github.com/Bardreamaster/imuninn/releases) (`imuninn-android-<version>.apk`; not on Google Play yet)
