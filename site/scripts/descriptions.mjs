@@ -5,11 +5,11 @@
 // Landing page <title> and description (zh for /, en for /en/). The title is followed by " | iMuninn".
 export const HOME = {
   zh: {
-    title: "把 iPhone / Android 手机变成机器人传感器",
+    title: "把手机变成机器人的感知终端：iPhone / Android 传感器 App",
     description: "免费开源的 App：把手机的相机、LiDAR 深度、IMU、GPS 和 ARKit / ARCore 位姿通过 Wi‑Fi 或 USB 实时传到 Python、C++ 和浏览器，录成 MCAP，在 Rerun 里查看。",
   },
   en: {
-    title: "Turn an iPhone or Android phone into a robot sensor",
+    title: "Turn your phone into a perception device for robots",
     description: "Free, open-source app that streams a phone's camera, LiDAR depth, IMU, GPS and ARKit / ARCore pose to Python, C++ or a browser over Wi‑Fi or USB. Record MCAP, view in Rerun.",
   },
 };
@@ -27,8 +27,8 @@ export const NAV_LABELS = {
 
 export const DESCRIPTIONS = {
   "start/overview": {
-    zh: "iMuninn 把 iPhone 或 Android 手机变成局域网上的机器人传感器：相机 H.264、IMU、ARKit 6DoF 位姿和 LiDAR 深度，通过 Wi‑Fi 或 USB 发到 Python、浏览器或 C++。",
-    en: "iMuninn turns an iPhone or Android phone into a network sensor for robots: H.264 camera, IMU, ARKit 6-DoF pose and LiDAR depth over Wi-Fi or USB, received in Python, a browser or C++.",
+    zh: "iMuninn 把手机（iPhone 或 Android）变成机器人的感知终端：相机 H.264、IMU、ARKit 6DoF 位姿和 LiDAR 深度，通过 Wi‑Fi 或 USB 发到 Python、浏览器或 C++。",
+    en: "iMuninn turns your phone (iPhone or Android) into a perception device for robots: H.264 camera, IMU, ARKit 6-DoF pose and LiDAR depth over Wi-Fi or USB, received in Python, a browser or C++.",
   },
   "start/install-and-connect": {
     zh: "在 iPhone 上装 iMuninn App，在电脑上装接收端，通过 Wi-Fi 或 USB 线连接，第一次看到相机画面、位姿和 IMU 数据。",

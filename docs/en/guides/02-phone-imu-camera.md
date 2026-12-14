@@ -1,6 +1,6 @@
 # Use a phone as an IMU and camera for a robot
 
-A phone already contains the parts of a small perception rig: an IMU, several cameras with autofocus and manual exposure, a hardware video encoder and Wi‑Fi. iMuninn sends them to your program as live streams, so an iPhone or an Android phone becomes the camera and IMU of your robot or data-collection rig.
+A phone already contains a small sensor stack: an IMU, several cameras with autofocus and manual exposure, a hardware video encoder and Wi‑Fi. iMuninn sends them to your program as live streams, so an iPhone or an Android phone becomes the camera and IMU of your robot or data-collection rig.
 
 ## Read the IMU
 

@@ -16,14 +16,14 @@ export default defineConfig({
       title: "iMuninn",
       logo: { light: "./src/assets/wordmark-light.svg", dark: "./src/assets/wordmark-dark.svg", replacesTitle: true, alt: "iMuninn" },
       components: { Header: "./src/components/Header.astro", Hero: "./src/components/Hero.astro" },
-      description: "把 iPhone 或 Android 手机变成机器人传感器：相机、LiDAR 深度、IMU、ARKit / ARCore 位姿，实时传到 Python、C++ 和浏览器",
+      description: "把手机变成机器人的感知终端：iPhone 或 Android 的相机、LiDAR 深度、IMU、ARKit / ARCore 位姿，实时传到 Python、C++ 和浏览器",
       // Link previews (Open Graph / X). Starlight already emits og:title/description/url and
       // twitter:card=summary_large_image; this adds the image. Absolute URL as the spec requires.
       head: [
         { tag: "meta", attrs: { property: "og:image", content: "https://imuninn.projects.weijinqi.com/og.jpg" } },
         { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
         { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
-        { tag: "meta", attrs: { property: "og:image:alt", content: "iMuninn: your phone as a robot sensor - camera, LiDAR depth, IMU and pose streamed to Python" } },
+        { tag: "meta", attrs: { property: "og:image:alt", content: "iMuninn: turn your phone into a perception device for robots - camera, LiDAR depth, IMU and pose streamed to Python" } },
         { tag: "meta", attrs: { name: "twitter:image", content: "https://imuninn.projects.weijinqi.com/og.jpg" } },
       ],
       defaultLocale: "root",

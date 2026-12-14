@@ -219,7 +219,7 @@ ${homeJsonLd("")}
 template: splash
 hero:
   title: iMuninn
-  tagline: 把 iPhone 变成机器人用的网络传感器 —— 相机、IMU、ARKit 位姿、LiDAR 深度，Protobuf 协议，Python / Web / C++ 接收。
+  tagline: 把手机变成机器人的感知终端 —— 相机、IMU、ARKit / ARCore 位姿、LiDAR 深度，Protobuf 协议，Python / Web / C++ 接收。
   actions:
     - text: 开始使用
       link: /start/overview/
@@ -250,7 +250,7 @@ const enHome = zhHome
   .replace(`title: ${JSON.stringify(HOME.zh.title)}`, `title: ${JSON.stringify(HOME.en.title)}`)
   .replace(`description: ${JSON.stringify(HOME.zh.description)}`, `description: ${JSON.stringify(HOME.en.description)}`)
   .replace(homeJsonLd(""), homeJsonLd("en/"))
-  .replace("tagline: 把 iPhone 变成机器人用的网络传感器 —— 相机、IMU、ARKit 位姿、LiDAR 深度，Protobuf 协议，Python / Web / C++ 接收。", "tagline: Turn an iPhone into a network sensor for robots - camera, IMU, ARKit pose, LiDAR depth, a Protobuf protocol, received from Python, a browser or C++.")
+  .replace("tagline: 把手机变成机器人的感知终端 —— 相机、IMU、ARKit / ARCore 位姿、LiDAR 深度，Protobuf 协议，Python / Web / C++ 接收。", "tagline: Turn your phone into a perception device for robots - camera, IMU, ARKit / ARCore pose, LiDAR depth, a Protobuf protocol, received from Python, a browser or C++.")
   .replace("text: 开始使用\n      link: /start/overview/", "text: Get started\n      link: /en/start/overview/")
   .replace("link: /python/install/", "link: /en/python/install/")
   .replace("## 三种接收方式", "## Three ways to receive")
@@ -325,7 +325,7 @@ const titleOf = (slug, locale) => {
 const llms = [
   "# iMuninn",
   "",
-  "> iMuninn turns an iPhone or Android phone into a network sensor for robots: H.264 camera, IMU, ARKit / ARCore 6-DoF pose with per-frame intrinsics, LiDAR and front TrueDepth depth (ARCore depth on Android), GPS, barometer and microphone audio, streamed over Wi-Fi or USB with a Protobuf protocol. The phone is the server; receivers are a Python package (`pip install imuninn`), a web viewer and a C++ library. Free and open source (MIT / Apache-2.0). Typical uses: streaming iPhone LiDAR depth to Python, using a phone as an IMU or camera for a robot, phone teleoperation with ARKit pose, and recording visual-inertial datasets to MCAP.",
+  "> iMuninn turns your phone (iPhone or Android) into a perception device for robots: H.264 camera, IMU, ARKit / ARCore 6-DoF pose with per-frame intrinsics, LiDAR and front TrueDepth depth (ARCore depth on Android), GPS, barometer and microphone audio, streamed over Wi-Fi or USB with a Protobuf protocol. The phone is the server; receivers are a Python package (`pip install imuninn`), a web viewer and a C++ library. Free and open source (MIT / Apache-2.0). On a robot, one phone serves as a complete sensor stack (robot sensor, networked sensor) in one device on one clock. Typical uses: streaming iPhone LiDAR depth to Python, using a phone as an IMU or camera for a robot, phone teleoperation with ARKit pose, and recording visual-inertial datasets to MCAP.",
   "",
   `Source: https://github.com/Bardreamaster/imuninn. Python package: https://pypi.org/project/imuninn/. Web viewer: https://imuninn-webviewer.projects.weijinqi.com. Full text of these docs: ${SITE}/llms-full.txt`,
   "",

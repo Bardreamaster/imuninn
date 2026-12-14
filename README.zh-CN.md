@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-把手机变成便携的多模态传感器节点：相机（H.264）、IMU、ARKit / ARCore 位姿（每帧带内参）和 LiDAR 深度，通过 Wi‑Fi 或 USB 以 Protobuf 协议实时传到 PC，经 Python / C++ / ROS 2 / 浏览器交给机器人程序、算法与数据采集流程。
+把手机变成机器人的感知终端：相机（H.264）、IMU、ARKit / ARCore 位姿（每帧带内参）和 LiDAR 深度，通过 Wi‑Fi 或 USB 以 Protobuf 协议实时传到 PC，经 Python / C++ / ROS 2 / 浏览器交给机器人程序、算法与数据采集流程。
 
 - iOS App：[App Store](https://apps.apple.com/app/id6832343388)
 - Android App：在 [GitHub Releases](https://github.com/Bardreamaster/imuninn/releases) 下载 APK（`imuninn-android-<版本>.apk`，尚未上架 Google Play）
