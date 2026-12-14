@@ -84,7 +84,7 @@ hardware.convention.world_rot_ar             # 换算常数
 
 命令行：`imuninn hardware list`、`imuninn hardware show "iPhone 17 Pro" --json`。
 
-想直接看：[iPhone 参数页](https://imuninn.projects.weijinqi.com/parameter-definition/)用同一份数据把机身和各坐标系画成 3D，可以切换机型。`ph.dimensions_review` 是 `"auto"`（数值由程序从图纸读出，还没人核对）或 `"human"`（已人工核验）。
+想直接看：[iPhone 尺寸页](https://imuninn.projects.weijinqi.com/iphone-dimensions/)用同一份数据把机身和各坐标系画成 3D，可以切换机型。`ph.dimensions_review` 是 `"auto"`（数值由程序从图纸读出，还没人核对）或 `"human"`（已人工核验）。
 
 ## 导出模型文件
 
@@ -105,7 +105,7 @@ imuninn hardware export "iPhone 17 Pro" --format mjcf -o out/
 imuninn hardware export --all --format glb -o out/
 ```
 
-30 个机型导出好的文件可以在 [iPhone 参数页](https://imuninn.projects.weijinqi.com/parameter-definition/)直接下载。URDF 和 MJCF 不需要额外依赖；glb 需要 `pip install "imuninn[models]"`（trimesh）。外形是近似的：URDF / MJCF 用长方体，glb 的圆角半径是估计值；质量按体积估算，真实重量要紧时请替换。
+30 个机型导出好的文件可以在 [iPhone 尺寸页](https://imuninn.projects.weijinqi.com/iphone-dimensions/)直接下载。URDF 和 MJCF 不需要额外依赖；glb 需要 `pip install "imuninn[models]"`（trimesh）。外形是近似的：URDF / MJCF 用长方体，glb 的圆角半径是估计值；质量按体积估算，真实重量要紧时请替换。
 
 ## 可信度
 

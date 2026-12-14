@@ -1,0 +1,104 @@
+---
+// Static text for one model's page (/iphone-dimensions/<model>/): every number from the drawing as
+// a distance from the body edges, so the page answers "how big / where is the camera" without
+// JavaScript, for people and for search engines. Rendered in ParameterDefinition's slot.
+import { describe, related, pageUrl, mm, DATA_URL, DATA } from "../lib/iphone-dimensions.mjs";
+interface Props { lang: "zh" | "en"; model: string }
+const { lang, model } = Astro.props;
+const d = describe(model);
+const zh = lang === "zh";
+const ROLE = zh
+  ? { main: "主摄（广角）", ultra_wide: "超广角", telephoto: "长焦" }
+  : { main: "Main (wide)", ultra_wide: "Ultra-wide", telephoto: "Telephoto" };
+const EXTRA = zh
+  ? { flash: "闪光灯", rear_mic: "背面麦克风", lidar: "LiDAR 扫描仪", forward_facing_sensor: "前置传感器", home_button: "主屏幕按钮" }
+  : { flash: "Flash", rear_mic: "Rear microphone", lidar: "LiDAR Scanner", forward_facing_sensor: "Front sensor", home_button: "Home button" };
+const FORMAT = { urdf: "URDF", mjcf: "MJCF (MuJoCo)", glb: "glTF (.glb)" };
+const kb = (b: number) => `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`;
+const others = related(model);
+const m = d.m;
+const ids = m.identifiers.length ? m.identifiers.join(", ") : "";
+const rearOnly = d.extras.filter((e) => e.facing === "back");
+const frontExtras = d.extras.filter((e) => e.facing === "front");
+const frontDiameter = frontExtras.some((e) => e.diameter);
+---
+<h2>{zh ? `${d.name} 尺寸` : `${d.name} dimensions`}</h2>
+<p>
+  {zh
+    ? <>{d.name} 机身宽 {mm(d.width)} mm、高 {mm(d.height)} mm、厚 {mm(d.thickness)} mm；摄像头盖玻璃比背板高出 {mm(d.bump)} mm，算上镜头凸起总厚 {mm(d.totalThickness)} mm。下面的数值都取自 Apple 为配件厂商发布的{" "}<a href={m.drawing.url}>{d.name} 外观尺寸图</a>（{m.drawing.sheet_date}），换算成到机身边缘的距离，单位 mm。{m.also_covers && <>这份图纸同样适用于 {m.also_covers}。</>}</>
+    : <>The {d.name} is {mm(d.width)} mm wide, {mm(d.height)} mm tall and {mm(d.thickness)} mm thick; the camera cover glass stands {mm(d.bump)} mm proud of the back, so the thickness including the camera bump is {mm(d.totalThickness)} mm. Every number below comes from Apple's{" "}<a href={m.drawing.url}>{d.name} dimensional drawing</a> for accessory makers ({m.drawing.sheet_date}), converted to distances from the body edges, in mm.{m.also_covers && <> The same drawing covers the {m.also_covers}.</>}</>}
+</p>
+
+<h3>{zh ? "机身" : "Body"}</h3>
+<div class="pd-scroll"><table>
+  <tbody>
+    <tr><th>{zh ? "宽" : "Width"}</th><td class="n">{mm(d.width)} mm</td></tr>
+    <tr><th>{zh ? "高" : "Height"}</th><td class="n">{mm(d.height)} mm</td></tr>
+    <tr><th>{zh ? "厚（不含镜头）" : "Thickness (body)"}</th><td class="n">{mm(d.thickness)} mm</td></tr>
+    <tr><th>{zh ? "摄像头平台高出背板" : "Camera plateau above the back"}</th><td class="n">{mm(d.plateau)} mm</td></tr>
+    <tr><th>{zh ? "镜头盖玻璃高出背板（镜头凸起）" : "Camera glass above the back (camera bump)"}</th><td class="n">{mm(d.bump)} mm</td></tr>
+    <tr><th>{zh ? "含镜头凸起总厚" : "Thickness including the camera bump"}</th><td class="n">{mm(d.totalThickness)} mm</td></tr>
+    {ids && <tr><th>{zh ? "机型标识" : "Model identifier"}</th><td class="n">{ids}</td></tr>}
+  </tbody>
+</table></div>
+
+<h3>{zh ? "屏幕显示区" : "Display active area"}</h3>
+<div class="pd-scroll"><table>
+  <tbody>
+    <tr><th>{zh ? "宽 × 高" : "Width × height"}</th><td class="n">{mm(d.display.width)} × {mm(d.display.height)} mm</td></tr>
+    <tr><th>{zh ? "对角线（按矩形计算）" : "Diagonal (of the rectangle)"}</th><td class="n">{d.display.diagonalIn.toFixed(2)} in</td></tr>
+    <tr><th>{zh ? "到上 / 下边缘" : "To the top / bottom edge"}</th><td class="n">{mm(d.display.top)} / {mm(d.display.bottom)} mm</td></tr>
+    <tr><th>{zh ? "到左 / 右边缘" : "To the left / right edge"}</th><td class="n">{mm(d.display.left)} / {mm(d.display.right)} mm</td></tr>
+  </tbody>
+</table></div>
+
+<h3>{zh ? "后置摄像头位置（从背面看）" : "Rear camera positions (seen from the back)"}</h3>
+<p>{zh
+  ? "镜头窗口中心到机身顶边和左边的距离。从背面看，镜头一侧在左。"
+  : "Centre of each lens window, measured from the top edge and the left edge of the body as seen from the back (the camera side is on the left)."}</p>
+<div class="pd-scroll"><table>
+  <thead><tr><th>{zh ? "镜头" : "Camera"}</th><th class="n">{zh ? "距顶边" : "From top"}</th><th class="n">{zh ? "距左边" : "From left"}</th><th class="n">{zh ? "窗口直径" : "Window Ø"}</th><th class="n">{zh ? "视场 keep-out 锥角" : "Keep-out cone"}</th></tr></thead>
+  <tbody>
+    {d.rear.map((c) => <tr><td>{ROLE[c.role]}</td><td class="n">{mm(c.fromTop)}</td><td class="n">{mm(c.fromLeft)}</td><td class="n">{c.diameter ? mm(c.diameter) : ""}</td><td class="n">{c.cone ? `${c.cone}°` : ""}</td></tr>)}
+    {rearOnly.map((e) => <tr><td>{EXTRA[e.name] ?? e.name}</td><td class="n">{mm(e.fromTop)}</td><td class="n">{mm(e.fromLeft)}</td><td class="n">{e.diameter ? mm(e.diameter) : ""}</td><td class="n"></td></tr>)}
+  </tbody>
+</table></div>
+
+<h3>MagSafe</h3>
+<div class="pd-scroll"><table>
+  <tbody>
+    <tr><th>{zh ? "圆心距顶边 / 底边" : "Centre from the top / bottom edge"}</th><td class="n">{mm(d.magsafe.fromTop)} / {mm(d.magsafe.fromBottom)} mm</td></tr>
+    <tr><th>{zh ? "圆心距左边" : "Centre from the left edge"}</th><td class="n">{mm(d.magsafe.fromLeft)} mm</td></tr>
+    {d.magsafe.diameter && <tr><th>{zh ? "图纸上的圆直径" : "Circle diameter on the drawing"}</th><td class="n">{mm(d.magsafe.diameter)} mm</td></tr>}
+  </tbody>
+</table></div>
+
+<h3>{zh ? "前置摄像头（从正面看）" : "Front camera (seen from the front)"}</h3>
+<div class="pd-scroll"><table>
+  <thead><tr><th></th><th class="n">{zh ? "距顶边" : "From top"}</th><th class="n">{zh ? "距左边" : "From left"}</th>{frontDiameter && <th class="n">{zh ? "直径" : "Ø"}</th>}</tr></thead>
+  <tbody>
+    <tr><td>{zh ? "前置摄像头" : "Front camera"}{d.front.estimated && <span class="pd-tag">{zh ? "（估计）" : " (estimated)"}</span>}</td><td class="n">{mm(d.front.fromTop)}</td><td class="n">{mm(d.front.fromLeft)}</td>{frontDiameter && <td class="n"></td>}</tr>
+    {frontExtras.map((e) => <tr><td>{EXTRA[e.name] ?? e.name}</td><td class="n">{mm(e.fromTop)}</td><td class="n">{mm(e.fromLeft)}</td>{frontDiameter && <td class="n">{e.diameter ? mm(e.diameter) : ""}</td>}</tr>)}
+  </tbody>
+</table></div>
+
+<h3>{zh ? `下载 ${d.name} 3D 模型和数据` : `Download the ${d.name} 3D model and data`}</h3>
+<p>{zh
+  ? "模型含上面全部坐标系，单位 m，可直接放进 ROS、Gazebo、Isaac Sim、MuJoCo、Blender 或网页。"
+  : "The models include every frame above, in metres, ready for ROS, Gazebo, Isaac Sim, MuJoCo, Blender or a web page."}</p>
+<ul class="pd-chips">
+  {Object.entries(d.files).map(([f, v]) => <li><a href={v.href} download>{FORMAT[f] ?? f} · {kb(v.bytes)}</a></li>)}
+  <li><a href={DATA_URL}>iphone-frames.json</a></li>
+  <li><a href={m.drawing.url}>{zh ? "Apple 尺寸图 PDF" : "Apple drawing (PDF)"}</a></li>
+</ul>
+
+<h3>{zh ? "数值从哪里来" : "Where the numbers come from"}</h3>
+<p>{zh
+  ? <>外形、显示区、MagSafe、后置镜头窗口和闪光灯都直接取自 Apple Accessory Design Guidelines 的尺寸图；哪颗是主摄、哪颗是超广角，是按图上视场锥角的大小判断的。同一份数据也在 iMuninn 的 Python 包里（<code>imuninn hardware</code>），坐标系定义见<a href="/python/frames/">坐标系说明</a>。</>
+  : <>The outline, display area, MagSafe circle, rear lens windows and flash are read straight off the drawings in Apple's Accessory Design Guidelines; which lens is the main and which the ultra-wide follows from the size of its field-of-view cone on the drawing. The same data ships in the iMuninn Python package (<code>imuninn hardware</code>); the frames are defined in <a href="/en/python/frames/">About the frames</a>.</>}</p>
+
+<h3>{zh ? "其他机型" : "Other models"}</h3>
+<ul class="pd-chips">
+  {others.map((k) => <li><a href={pageUrl(lang, k)}>{DATA.models[k].name}</a></li>)}
+  <li><a href={pageUrl(lang)}>{zh ? "全部 30 款对照表" : "All 30 models compared"}</a></li>
+</ul>

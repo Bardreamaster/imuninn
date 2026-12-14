@@ -1,0 +1,6 @@
+# Cloudflare Pages redirects. The iPhone page moved on 2026-12-14; its data and model files stay
+# under /parameter-definition/ (iphone-frames.json, models/), so only the HTML pages redirect.
+/parameter-definition /iphone-dimensions/ 301
+/parameter-definition/ /iphone-dimensions/ 301
+/en/parameter-definition /en/iphone-dimensions/ 301
+/en/parameter-definition/ /en/iphone-dimensions/ 301

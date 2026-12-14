@@ -1,0 +1,56 @@
+---
+// Static text for the overview page (/iphone-dimensions/): what the page has, and one table with
+// every model's main numbers, each row linking to that model's own page.
+import { KEYS, describe, pageUrl, mm } from "../lib/iphone-dimensions.mjs";
+interface Props { lang: "zh" | "en" }
+const { lang } = Astro.props;
+const zh = lang === "zh";
+const rows = KEYS.map(describe);
+const main = (d: ReturnType<typeof describe>) => d.rear.find((c) => c.role === "main");
+---
+<h2>{zh ? `全部 ${rows.length} 款 iPhone 尺寸对照表` : `Dimensions of all ${rows.length} iPhone models`}</h2>
+<p>{zh
+  ? "从 iPhone 12 到 iPhone 18 Pro、iPhone Air、16e、17e、SE 和 iPhone Duo，数值都来自 Apple 为配件厂商发布的外观尺寸图（Accessory Design Guidelines），单位 mm。点机型名可以看这一款的全部尺寸、每颗摄像头的位置，并下载 3D 模型。"
+  : "From the iPhone 12 to the iPhone 18 Pro, iPhone Air, 16e, 17e, SE and iPhone Duo. Every number comes from the dimensional drawings Apple publishes for accessory makers (Accessory Design Guidelines), in mm. Open a model for all its dimensions, the position of each camera, and its 3D model."}</p>
+<div class="pd-scroll"><table>
+  <thead><tr>
+    <th>{zh ? "机型" : "Model"}</th><th class="n">{zh ? "图纸年份" : "Drawing"}</th>
+    <th class="n">{zh ? "宽" : "Width"}</th><th class="n">{zh ? "高" : "Height"}</th><th class="n">{zh ? "厚" : "Thickness"}</th>
+    <th class="n">{zh ? "镜头凸起" : "Camera bump"}</th><th class="n">{zh ? "含凸起总厚" : "With bump"}</th>
+    <th class="n">{zh ? "主摄距顶 / 距左" : "Main camera from top / left"}</th>
+  </tr></thead>
+  <tbody>
+    {rows.map((d) => {
+      const c = main(d);
+      return <tr>
+        <td><a href={pageUrl(lang, d.key)}>{d.name}</a></td><td class="n">{d.year}</td>
+        <td class="n">{mm(d.width)}</td><td class="n">{mm(d.height)}</td><td class="n">{mm(d.thickness)}</td>
+        <td class="n">{mm(d.bump)}</td><td class="n">{mm(d.totalThickness)}</td>
+        <td class="n">{c ? `${mm(c.fromTop)} / ${mm(c.fromLeft)}` : ""}</td>
+      </tr>;
+    })}
+  </tbody>
+</table></div>
+<p class="pd-tag">{zh
+  ? "主摄位置是镜头窗口中心到机身顶边和左边的距离，从背面看。"
+  : "Main camera position: centre of the lens window from the top edge and the left edge of the body, seen from the back."}</p>
+
+<h2>{zh ? "每款机型能查到什么" : "What each model page has"}</h2>
+<ul>
+  {zh ? <>
+    <li>机身宽、高、厚，摄像头平台和镜头盖玻璃高出背板多少，含镜头凸起的总厚度</li>
+    <li>主摄、超广角、长焦、闪光灯、麦克风和 LiDAR 到机身边缘的距离，镜头窗口直径和视场 keep-out 锥角</li>
+    <li>MagSafe 圆心位置、前置摄像头位置、屏幕显示区尺寸和边距</li>
+    <li>3D 模型下载：glTF (.glb)、URDF、MJCF，含全部坐标系，可用于手机壳和支架设计、ROS / Gazebo / Isaac Sim / MuJoCo 仿真和渲染</li>
+    <li>可旋转的 3D 视图，6 个坐标系（机身、MagSafe、各摄像头光学系）的位置和朝向</li>
+  </> : <>
+    <li>Width, height and thickness, how far the camera plateau and the lens glass stand above the back, and the thickness including the camera bump</li>
+    <li>Distances from the body edges to the main, ultra-wide and telephoto cameras, the flash, the microphone and the LiDAR Scanner, with lens window diameters and field-of-view keep-out cones</li>
+    <li>The MagSafe centre, the front camera, and the display active area with its margins</li>
+    <li>3D model downloads in glTF (.glb), URDF and MJCF with every frame, for case and mount design, ROS / Gazebo / Isaac Sim / MuJoCo simulation and rendering</li>
+    <li>A 3D view you can rotate, with the position and orientation of six frames: the device, MagSafe and each camera's optical frame</li>
+  </>}
+</ul>
+<p>{zh
+  ? <>全部数据是一个 JSON 文件：<a href="/parameter-definition/iphone-frames.json">iphone-frames.json</a>，格式和坐标系定义见<a href="/python/frames/">坐标系说明</a>。</>
+  : <>All the data is one JSON file: <a href="/parameter-definition/iphone-frames.json">iphone-frames.json</a>; its format and the frame definitions are in <a href="/en/python/frames/">About the frames</a>.</>}</p>

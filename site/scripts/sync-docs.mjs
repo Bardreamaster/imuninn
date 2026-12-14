@@ -322,6 +322,9 @@ const titleOf = (slug, locale) => {
   const f = existsSync(pageFile(slug, locale)) ? pageFile(slug, locale) : pageFile(slug, "");
   return (readFileSync(f, "utf8").match(/^title: "?(.*?)"?$/m) || [])[1] || slug;
 };
+// The iPhone dimensions pages (src/pages/iphone-dimensions/) are not docs pages; list them too.
+const IPHONE_MODELS = JSON.parse(readFileSync(resolve(here, "../../protocol/frames/iphone-frames.json"), "utf8")).models;
+const IPHONE_KEYS = Object.keys(IPHONE_MODELS).sort();
 const llms = [
   "# iMuninn",
   "",
@@ -332,6 +335,11 @@ const llms = [
   "## Docs (English)",
   "",
   ...listed.map((slug) => `- [${titleOf(slug, "en/")}](${urlOf(slug, "en/")}): ${DESCRIPTIONS[slug].en}${existsSync(pageFile(slug, "en/")) ? "" : " (Chinese only)"}`),
+  "",
+  "## iPhone dimensions",
+  "",
+  `- [iPhone dimensions & camera positions](${SITE}/en/iphone-dimensions/): body size, camera bump height and the positions of every camera, the flash, LiDAR and MagSafe for ${IPHONE_KEYS.length} iPhone models (iPhone 12 to 18 Pro, Air, 16e, 17e, SE, Duo), from Apple's dimensional drawings, with a 3D view and glb / URDF / MJCF downloads. One page per model: ${SITE}/en/iphone-dimensions/<model>/ (for example ${SITE}/en/iphone-dimensions/iphone-17-pro/). Chinese: ${SITE}/iphone-dimensions/. Raw data: ${SITE}/parameter-definition/iphone-frames.json`,
+  ...IPHONE_KEYS.map((k) => `  - [${IPHONE_MODELS[k].name}](${SITE}/en/iphone-dimensions/${k}/)`),
   "",
   "## 文档（中文）",
   "",

@@ -1,0 +1,11 @@
+---
+// iPhone dimensions overview (zh): the 3D tool plus a table of every model. One page per model: ./[model].astro.
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import ParameterDefinition from "../../components/ParameterDefinition.astro";
+import DimensionsIndex from "../../components/DimensionsIndex.astro";
+import { hubMeta } from "../../lib/iphone-dimensions.mjs";
+const { title, description, head } = hubMeta("zh");
+---
+<StarlightPage frontmatter={{ title, description, head, template: "splash", tableOfContents: false }}>
+  <ParameterDefinition lang="zh"><DimensionsIndex lang="zh" /></ParameterDefinition>
+</StarlightPage>
