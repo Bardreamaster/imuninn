@@ -1,23 +1,23 @@
 # Similar tools and how iMuninn compares
 
-Several apps turn a phone into a sensor for a computer. This page puts iMuninn side by side with the ones we know, one use case at a time, so you can pick the right one quickly. In the tables the iMuninn column is highlighted, **bold** marks its strengths, and a dash means the project's own page does not list the feature.
+Several apps turn a phone into a sensor for a computer. This page puts iMuninn side by side with the ones we know, one use case at a time. In the tables the iMuninn column is highlighted, **bold** marks its strengths, and a dash means the project's own page does not list the feature.
 
 Other projects are described as of December 2026; follow the links for their current state.
 
-## iMuninn in one paragraph
+## What iMuninn is
 
 iMuninn is a free, open-source (MIT / Apache-2.0) app for iPhone and Android plus receivers for Python, C++ and the browser, and a ROS 2 package. The phone is the server: it streams H.264 video with per-frame intrinsics, LiDAR and front TrueDepth depth (ARCore depth on Android), ARKit / ARCore 6-DoF pose, IMU, GPS, barometer and microphone audio over Wi‑Fi or a USB cable. Every camera and stream parameter can be changed from the PC. Recordings are MCAP files; live data opens in Rerun with one command.
 
-## Where iMuninn stands out
+## Key features
 
-- **iPhone and Android with one protocol.** The same Python, C++ and browser code receives from both.
-- **Free and open source on both ends.** The app and the clients are MIT / Apache-2.0, with no in-app purchases and no accounts.
-- **A camera you configure from code.** Lens, exposure, white balance, focus, resolution and bitrate are set from the PC, and every frame carries its intrinsics.
-- **Full-rate data on one clock.** 60 fps H.264 at 1920×1440, 60 Hz LiDAR depth, 60 Hz pose and 100 Hz IMU run together without drops over USB.
-- **Low, measured latency.** Over USB on an iPhone 17 Pro: IMU 2.6 ms, pose 39 ms, video 49 ms.
-- **Wi‑Fi or USB over plain networking.** `pip install imuninn` is all the PC needs.
-- **Three receivers and an open file format.** Python, C++ and the browser get the same messages; recordings are MCAP with the schema embedded and replay in Rerun.
-- **A ROS 2 package.** `imuninn_ros` publishes video, depth, IMU and pose as standard topics and TF and exposes the phone's settings as ROS parameters, with C++ and Python nodes for Humble and Jazzy.
+- iPhone and Android use one protocol, so the same Python, C++ and browser code receives from both.
+- The app and the clients are MIT / Apache-2.0, with no in-app purchases and no accounts.
+- Lens, exposure, white balance, focus, resolution and bitrate are set from the PC, and every frame carries its intrinsics.
+- Over USB, 60 fps H.264 at 1920×1440, 60 Hz LiDAR depth, 60 Hz pose and 100 Hz IMU run together without drops, with timestamps from one clock.
+- Measured latency over USB on an iPhone 17 Pro: IMU 2.6 ms, pose 39 ms, video 49 ms.
+- Wi‑Fi and USB are plain network connections; the PC needs the Python package (`pip install imuninn`).
+- Python, C++ and the browser get the same messages; recordings are MCAP with the schema embedded and replay in Rerun.
+- The ROS 2 package `imuninn_ros` publishes video, depth, IMU and pose as standard topics and TF and exposes the phone's settings as ROS parameters, with C++ and Python nodes for Humble and Jazzy.
 
 ## RGB‑D and LiDAR streaming
 
@@ -106,7 +106,7 @@ iMuninn next to LeRobot's phone teleoperation, teleop and TeleTool2.
 - **Topics in a ROS 2 graph**: Conduit publishes from the phone itself through `rmw_zenoh`, with nothing to run on the PC. SensorStream, ros2-phone-sensors and iMuninn (the [`imuninn_ros` package](../guides/05-ros2.md)) run a node on the PC.
 - **Heart rate, smartwatch data and long-term logging to CSV**: Sensor Logger (iOS / Android). For every raw Android sensor over WebSocket, SensorServer.
 - **Teleoperating a robot arm with ready-made inverse kinematics**: LeRobot's phone teleop (HEBI Mobile I/O on iOS, `teleop` on Android) includes the control pipeline.
-- **A camera you can configure from code** (lens, exposure, white balance, focus, resolution, bitrate), with intrinsics on every frame, depth, pose, IMU, GPS and barometer on one clock, received in Python, C++ or a browser, over USB or Wi‑Fi, on iPhone and Android, with open-source code on both ends: that is what iMuninn is for.
+- **A camera you can configure from code** (lens, exposure, white balance, focus, resolution, bitrate), with intrinsics on every frame, plus depth, pose, IMU, GPS and barometer: iMuninn. You receive the data in Python, C++ or a browser, over USB or Wi‑Fi, from an iPhone or an Android phone.
 
 ## Questions people ask
 

@@ -45,7 +45,7 @@ imuninn web                   # 浏览器查看器 http://localhost:7430
 ## 仓库结构
 
 ```
-protocol/   imuninn.proto、协议说明、VERSION（唯一真相源）
+protocol/   imuninn.proto、协议说明、VERSION
 mobile/     Expo App；原生数据链路在 modules/muninn-core/
 host/       PC 端：python/（PyPI 包 imuninn：客户端 API、CLI、MCP server）、cpp/、web/（浏览器查看器）、
             ros2/（ROS 2 包 imuninn_ros）

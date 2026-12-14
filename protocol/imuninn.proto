@@ -1,4 +1,4 @@
-// iMuninn wire protocol — single source of truth for all four ends
+// iMuninn wire protocol, shared by the phone app and every client
 // (Swift / Kotlin / Python / C++). See protocol/README.md for channel layout,
 // versioning rules and coordinate conventions. Design doc: docs/iMuninn-设计文档.md §6.
 //

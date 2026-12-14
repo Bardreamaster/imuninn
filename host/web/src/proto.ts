@@ -1,5 +1,5 @@
-// Protobuf schema loaded at runtime from protocol/imuninn.proto (the single source of
-// truth) via protobufjs' parser — no generated code to keep in sync.
+// Protobuf schema loaded at runtime from protocol/imuninn.proto with protobufjs'
+// parser, so there is no generated code to keep in sync.
 import protobuf from "protobufjs";
 import protoText from "../../../protocol/imuninn.proto?raw";
 

@@ -1,23 +1,23 @@
 # 同类工具与 iMuninn 的对比
 
-把手机变成电脑的传感器，这件事有不少 App 在做。这一页按使用场景把 iMuninn 和我们了解到的工具逐项放在一起，方便你尽快选对。表格里 iMuninn 一列做了高亮，**加粗**的是它的强项，短横线表示该项目自己的页面没有列出这项功能。
+把手机变成电脑的传感器，这件事有不少 App 在做。这一页按使用场景把 iMuninn 和我们了解到的工具逐项放在一起。表格里 iMuninn 一列做了高亮，**加粗**的是它的强项，短横线表示该项目自己的页面没有列出这项功能。
 
 其他项目的信息截至 2026 年 12 月，最新情况见各自的链接。
 
-## 一段话说明 iMuninn
+## iMuninn 是什么
 
 iMuninn 是免费、开源（MIT / Apache-2.0）的 iPhone 和 Android App，配套 Python、C++ 和浏览器三种接收端，以及 ROS 2 包。手机是服务端：通过 Wi‑Fi 或 USB 线发送 H.264 视频（每帧带内参）、LiDAR 和前置 TrueDepth 深度（Android 上是 ARCore 深度）、ARKit / ARCore 6DoF 位姿、IMU、GPS、气压计和麦克风音频。相机和数据流的所有参数都可以在电脑上修改。录制格式是 MCAP，实时数据一条命令就能在 Rerun 里显示。
 
-## iMuninn 的优势
+## 主要特点
 
-- **iPhone 和 Android 用同一套协议。** 同一份 Python、C++ 和浏览器代码可以接收两种手机的数据。
-- **两端都免费、开源。** App 和客户端都采用 MIT / Apache-2.0，没有内购，也不需要账号。
-- **可以用代码配置的相机。** 镜头、曝光、白平衡、对焦、分辨率和码率都在电脑上设置，每帧都带内参。
-- **全速率数据，同一个时钟。** USB 下 1920×1440 的 60 fps H.264、60 Hz LiDAR 深度、60 Hz 位姿和 100 Hz IMU 同时运行，零丢包。
-- **延迟低，而且有实测数据。** iPhone 17 Pro 通过 USB：IMU 2.6 ms，位姿 39 ms，视频 49 ms。
-- **Wi‑Fi 和 USB 都走普通网络。** 电脑上只需要 `pip install imuninn`。
-- **三种接收端，开放的文件格式。** Python、C++ 和浏览器收到的是同样的消息；录制文件是内嵌 schema 的 MCAP，可以在 Rerun 里回放。
-- **自带 ROS 2 包。** `imuninn_ros` 把视频、深度、IMU 和位姿发布成标准话题和 TF，并把手机参数变成 ROS 参数，有 C++ 和 Python 两种节点，支持 Humble 和 Jazzy。
+- iPhone 和 Android 用同一套协议，同一份 Python、C++ 和浏览器代码可以接收两种手机的数据。
+- App 和客户端都采用 MIT / Apache-2.0，没有内购，也不需要账号。
+- 镜头、曝光、白平衡、对焦、分辨率和码率都在电脑上设置，每帧都带内参。
+- USB 下 1920×1440 的 60 fps H.264、60 Hz LiDAR 深度、60 Hz 位姿和 100 Hz IMU 可以同时运行，实测不丢包，时间戳来自同一个时钟。
+- 实测延迟（iPhone 17 Pro，USB）：IMU 2.6 ms，位姿 39 ms，视频 49 ms。
+- Wi‑Fi 和 USB 都是普通网络连接，电脑上装好 Python 包（`pip install imuninn`）就能接收。
+- Python、C++ 和浏览器收到的是同样的消息；录制文件是内嵌 schema 的 MCAP，可以在 Rerun 里回放。
+- ROS 2 包 `imuninn_ros` 把视频、深度、IMU 和位姿发布成标准话题和 TF，并把手机参数变成 ROS 参数，有 C++ 和 Python 两种节点，支持 Humble 和 Jazzy。
 
 ## RGB‑D 与 LiDAR 传输
 
@@ -106,7 +106,7 @@ iMuninn 与 LeRobot 手机遥操作、teleop、TeleTool2 的对照。
 - **话题出现在 ROS 2 图里**：Conduit 由手机自己通过 `rmw_zenoh` 发布，电脑上什么都不用运行。SensorStream、ros2-phone-sensors 和 iMuninn（[`imuninn_ros` 包](../guides/05-ros2.md)）在电脑上运行一个节点。
 - **心率、手表数据，长时间记录成 CSV**：Sensor Logger（iOS / Android）。想通过 WebSocket 拿到全部 Android 原始传感器，用 SensorServer。
 - **带现成逆运动学的机械臂遥操作**：LeRobot 的手机遥操作（iOS 用 HEBI Mobile I/O，Android 用 `teleop`）包含了完整的控制流程。
-- **一台可以用代码配置的相机**（镜头、曝光、白平衡、对焦、分辨率、码率），每帧带内参，深度、位姿、IMU、GPS 和气压计用同一个时钟，在 Python、C++ 或浏览器里接收，USB 和 Wi‑Fi 都行，iPhone 和 Android 都支持，两端代码都开源：这是 iMuninn 的定位。
+- **一台可以用代码配置的相机**（镜头、曝光、白平衡、对焦、分辨率、码率），每帧带内参，还有深度、位姿、IMU、GPS 和气压计：选 iMuninn。数据在 Python、C++ 或浏览器里接收，USB 和 Wi‑Fi 都可以，iPhone 和 Android 都支持。
 
 ## 常见问题
 

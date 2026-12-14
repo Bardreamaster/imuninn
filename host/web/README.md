@@ -19,5 +19,5 @@ Layout: `src/proto.ts` parses `protocol/imuninn.proto` at runtime (protobufjs), 
 package's YAML presets), `recorder.ts` (MCAP recording, same layout as `imuninn record`),
 `live.ts` (relay WebSocket), `plots.ts`, `main.ts` (UI).
 
-The page is a full client: every control the Python client has (parameters, profiles, config
+The page also controls the phone: every control the Python client has (parameters, profiles, config
 lease, time sync, phone-side recording, MCAP recording) is available on a direct connection.
