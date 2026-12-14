@@ -1,0 +1,13 @@
+---
+// One iPhone model's dimensions page (zh): the 3D tool fixed on this model, then its numbers as text.
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import ParameterDefinition from "../../components/ParameterDefinition.astro";
+import DimensionsSpec from "../../components/DimensionsSpec.astro";
+import { KEYS, modelMeta } from "../../lib/iphone-dimensions.mjs";
+export function getStaticPaths() { return KEYS.map((model) => ({ params: { model } })); }
+const { model } = Astro.params;
+const { title, heading, description, head } = modelMeta("zh", model);
+---
+<StarlightPage frontmatter={{ title, description, head, template: "splash", tableOfContents: false }}>
+  <ParameterDefinition lang="zh" model={model} heading={heading}><DimensionsSpec lang="zh" model={model} /></ParameterDefinition>
+</StarlightPage>

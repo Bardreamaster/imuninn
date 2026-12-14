@@ -1,4 +1,4 @@
-// iPhone frame viewer for /parameter-definition/: a parametric phone body with the six frames of
+// iPhone frame viewer for /iphone-dimensions/ (and each model's page under it): a parametric phone body with the six frames of
 // protocol/frames/iphone-frames.json (the same file the Python package ships), drawn with three.js.
 // All text comes from the page (`strings`), so the script is language-neutral.
 import * as THREE from "three";
@@ -91,11 +91,25 @@ export function initParameterViewer(root, strings, data, assets = null) {
     option.textContent = `${models[key].name}  (${models[key].drawing.sheet_date.slice(0, 4)})`;
     select.appendChild(option);
   }
+  // Every model has its own page, data-pages + <model>/. A model page names its model in
+  // data-model; the overview page (data-pages itself) starts from the #<model> hash or the last
+  // choice. Picking a model never reloads: the scene is rebuilt here, the address becomes that
+  // model's page (pushState), and a "pd:navigate" event lets the page swap its text.
+  const pages = root.dataset.pages;
+  const fixed = root.dataset.model;
+  const modelOfPath = () => (pages && location.pathname.startsWith(pages) ? location.pathname.slice(pages.length).replace(/\/$/, "") : "");
   let start = "iphone-17-pro";
   try { start = localStorage.getItem(STORE_KEY) || start; } catch { /* storage blocked: keep the default */ }
   const fromHash = decodeURIComponent(location.hash.slice(1));
   if (models[fromHash]) start = fromHash;
+  if (models[fixed]) start = fixed;
   select.value = models[start] ? start : keys[0];
+  // An old link to the overview with #<model> (/parameter-definition/#iphone-16-pro) now means
+  // that model's page.
+  if (pages && !fixed && models[fromHash]) {
+    history.replaceState(null, "", pages + fromHash + "/");
+    queueMicrotask(() => root.dispatchEvent(new CustomEvent("pd:navigate")));
+  }
 
   // ---------- three.js scene (skipped when WebGL is unavailable; the panel still works) ----------
   let renderer = null;
@@ -395,12 +409,23 @@ export function initParameterViewer(root, strings, data, assets = null) {
 
   select.addEventListener("change", () => {
     try { localStorage.setItem(STORE_KEY, select.value); } catch { /* storage blocked */ }
-    history.replaceState(null, "", "#" + select.value);
+    if (pages) {
+      history.pushState(null, "", pages + select.value + "/");
+      root.dispatchEvent(new CustomEvent("pd:navigate"));
+    } else history.replaceState(null, "", "#" + select.value);
     build(select.value);
     setView("iso");
   });
+  // Back / forward between model pages: follow the address, and let the page swap its text.
+  window.addEventListener("popstate", () => {
+    if (!pages) return;
+    const key = modelOfPath();
+    if (models[key] && key !== select.value) { select.value = key; build(key); setView("iso"); }
+    root.dispatchEvent(new CustomEvent("pd:navigate"));
+  });
   window.addEventListener("hashchange", () => {
     const key = decodeURIComponent(location.hash.slice(1));
+    if (modelOfPath()) return;
     if (models[key] && key !== select.value) { select.value = key; build(key); setView("iso"); }
   });
   for (const name of ["alpha", "cones", "extras"]) $(name).addEventListener("input", () => build(select.value));

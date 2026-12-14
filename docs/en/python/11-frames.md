@@ -92,7 +92,7 @@ hardware.convention.world_rot_ar             # convention constants
 
 Command line: `imuninn hardware list`, `imuninn hardware show "iPhone 17 Pro" --json`.
 
-To look at it: the [iPhone parameter page](https://imuninn.projects.weijinqi.com/en/parameter-definition/) draws the body and every frame in 3D from the same data, for each model. `ph.dimensions_review` is `"auto"` (values read off the drawing by a program, not checked yet) or `"human"` (checked by a person).
+To look at it: the [iPhone dimensions page](https://imuninn.projects.weijinqi.com/en/iphone-dimensions/) draws the body and every frame in 3D from the same data, for each model. `ph.dimensions_review` is `"auto"` (values read off the drawing by a program, not checked yet) or `"human"` (checked by a person).
 
 ## Exporting model files
 
@@ -113,7 +113,7 @@ imuninn hardware export "iPhone 17 Pro" --format mjcf -o out/
 imuninn hardware export --all --format glb -o out/
 ```
 
-Ready-made files for all 30 models can be downloaded from the [iPhone parameter page](https://imuninn.projects.weijinqi.com/en/parameter-definition/). URDF and MJCF need nothing extra; glb needs `pip install "imuninn[models]"` (trimesh). Shapes are
+Ready-made files for all 30 models can be downloaded from the [iPhone dimensions page](https://imuninn.projects.weijinqi.com/en/iphone-dimensions/). URDF and MJCF need nothing extra; glb needs `pip install "imuninn[models]"` (trimesh). Shapes are
 approximate: a box for URDF / MJCF and an estimated corner radius for glb; the mass is estimated from
 the volume, so replace it when the real weight matters.
 

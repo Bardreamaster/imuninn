@@ -20,7 +20,7 @@ and commit:
 "models": { "iphone-17-pro": { "dimensions": "human", "date": "2026-12-01", "by": "Jinqi" } }
 ```
 
-The parameter page on the site (`/parameter-definition/`) and `imuninn.hardware` read the result
+The iPhone dimensions pages on the site (`/iphone-dimensions/`, one page per model) and `imuninn.hardware` read the result
 from `iphone-frames.json`.
 
 Notation: `a_tf_b` is the pose of frame `b` in frame `a` (`p_a = a_tf_b @ p_b`); matrices list the
