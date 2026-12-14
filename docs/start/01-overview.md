@@ -1,6 +1,6 @@
 # iMuninn 是什么
 
-iMuninn 把 iPhone 变成网络上的一个传感器节点：相机（H.264）、IMU、ARKit 六自由度位姿（每帧带内参）、LiDAR 深度，通过局域网（Wi‑Fi 或 USB）以 Protobuf 协议发出来。手机是服务端，接收端去连它；多个接收端可以同时连同一台手机。
+iMuninn 把手机变成机器人的感知终端：相机（H.264）、IMU、ARKit / ARCore 六自由度位姿（每帧带内参）、LiDAR 深度，通过局域网（Wi‑Fi 或 USB）以 Protobuf 协议发出来。手机是服务端，接收端去连它；多个接收端可以同时连同一台手机。
 
 ## 三种接收方式
 

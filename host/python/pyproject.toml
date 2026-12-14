@@ -1,7 +1,7 @@
 [project]
 name = "imuninn"
 version = "0.4.0"
-description = "PC-side client for iMuninn: turn an iPhone or Android phone into a network sensor node (camera, IMU, ARKit / ARCore pose, LiDAR depth)"
+description = "PC-side client for iMuninn: turn your phone into a perception device for robots (camera, IMU, ARKit / ARCore pose, LiDAR depth)"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT OR Apache-2.0"
