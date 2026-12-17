@@ -71,9 +71,13 @@ function pageJsonLd(slug, locale, title, text) {
   const en = locale === "en/";
   const url = `${SITE}/${locale}${slug}/`;
   const home = `${SITE}/${locale}`;
-  const section = SECTION_LABELS[slug.split("/")[0]];
+  const sec = slug.split("/")[0];
+  const section = SECTION_LABELS[sec];
+  // Sections have no index page: the section crumb links to the section's first page (descriptions.mjs lists pages in sidebar order),
+  // and is left out on that page itself. Google requires "item" on every crumb.
+  const first = DESCRIPTIONS[sec] ? sec : Object.keys(DESCRIPTIONS).find((s) => s.startsWith(sec + "/"));
   const crumbs = [{ name: "iMuninn", item: home }];
-  if (section) crumbs.push({ name: section[en ? 1 : 0] });
+  if (section && first && first !== slug) crumbs.push({ name: section[en ? 1 : 0], item: `${SITE}/${locale}${first}/` });
   crumbs.push({ name: title, item: url });
   const graph = [
     {
@@ -83,7 +87,7 @@ function pageJsonLd(slug, locale, title, text) {
     },
     {
       "@type": "BreadcrumbList",
-      itemListElement: crumbs.map((c, i) => ({ "@type": "ListItem", position: i + 1, name: c.name, ...(c.item ? { item: c.item } : {}) })),
+      itemListElement: crumbs.map((c, i) => ({ "@type": "ListItem", position: i + 1, name: c.name, item: c.item })),
     },
   ];
   const faq = [...text.matchAll(/^\*\*(.+?[?？])\*\*\s*(.+)$/gm)];

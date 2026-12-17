@@ -1,0 +1,198 @@
+name: ci
+
+# One workflow for the checks of the Python client, the generated files and the ROS 2 package.
+# The `changes` job looks at the changed files (tools/ci-changes.py holds the path rules) and
+# every other job runs only when the change can affect it: a docs-only change runs nothing, a
+# README edit under host/python only rebuilds the package, and protocol/ runs everything that
+# reads it. `ci-ok` always reports, so it is the one check to mark as required if branch
+# protection ever asks for status checks. Manual runs do everything.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      python_test: ${{ steps.pick.outputs.python_test }}
+      python_package: ${{ steps.pick.outputs.python_package }}
+      generated_code: ${{ steps.pick.outputs.generated_code }}
+      generated_docs: ${{ steps.pick.outputs.generated_docs }}
+      ros2: ${{ steps.pick.outputs.ros2 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2   # a pull request is checked out as its merge commit: HEAD^1 is the base branch
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            python3 tools/ci-changes.py HEAD^1 HEAD | tee -a "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = push ] && git fetch -q --depth=1 origin "$BEFORE" 2>/dev/null; then
+            python3 tools/ci-changes.py "$BEFORE" HEAD | tee -a "$GITHUB_OUTPUT"
+          else
+            # Manual run, or the commit before the push is gone (force push): run everything.
+            python3 tools/ci-changes.py --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  python-test:
+    needs: changes
+    if: needs.changes.outputs.python_test == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    defaults:
+      run:
+        working-directory: host/python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@v5
+      - name: Install
+        run: |
+          uv venv .venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          uv pip install -p .venv/bin/python -e ".[dev,mcap,video]"
+      - name: Test
+        run: python -m pytest -q
+
+  python-package:
+    # Wheel and sdist with the browser viewer inside, and the metadata PyPI will show.
+    needs: changes
+    if: needs.changes.outputs.python_package == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: host/python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: host/web/package-lock.json
+      - name: Build the browser viewer into the package
+        run: ../../tools/build-web.sh && test -f src/imuninn/web_static/index.html
+      - name: Build
+        run: uv build
+      - name: Check metadata
+        run: uvx twine check dist/*
+
+  generated-code:
+    # The committed Python bindings and the .proto copy must match protocol/imuninn.proto.
+    needs: changes
+    if: needs.changes.outputs.generated_code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-protoc@v3
+        with:
+          # Same protoc as the committed bindings (their header says "Protobuf Python Version: 7.36.2");
+          # a different protoc writes a different version stamp and the diff would fail.
+          version: "36.2"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Regenerate and diff
+        run: |
+          set -e
+          out=$(mktemp -d)
+          protoc -I protocol --python_out="$out" --pyi_out="$out" protocol/imuninn.proto
+          diff -u host/python/src/imuninn/proto/imuninn_pb2.py "$out/imuninn_pb2.py"
+          diff -u host/python/src/imuninn/proto/imuninn_pb2.pyi "$out/imuninn_pb2.pyi"
+          diff -u protocol/imuninn.proto host/python/src/imuninn/proto/imuninn.proto
+          grep -q "^$(cat protocol/VERSION)$" <(sed -n 's/^PROTOCOL_VERSION = //p' host/python/src/imuninn/__init__.py) \
+            || { echo "PROTOCOL_VERSION in __init__.py does not match protocol/VERSION"; exit 1; }
+
+  generated-docs:
+    # docs/python/07-cli.md, 08-api.md and docs/protocol/messages.md are written by tools/gen-docs.py.
+    # Python 3.13 like the machine that generates them: argparse help formatting differs between minors.
+    needs: changes
+    if: needs.changes.outputs.generated_docs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv .venv && uv pip install -p .venv/bin/python -e "host/python[docs]"
+      - run: .venv/bin/python tools/gen-docs.py && git diff --exit-code -- docs/python/07-cli.md docs/python/08-api.md docs/protocol/messages.md
+
+  ros2:
+    # Builds host/ros2/imuninn_ros on stock Ubuntu with the official ROS 2 packages and runs its
+    # tests: unit tests of the frame maths and codecs, and the end-to-end test in which the C++
+    # node and the Python node bridge a fake phone on localhost.
+    needs: changes
+    if: needs.changes.outputs.ros2 == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [humble, jazzy]   # Ubuntu 22.04 and 24.04
+    container: ros:${{ matrix.distro }}-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: System dependencies (rosdep)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-pip python3-venv
+          rosdep update --rosdistro "$ROS_DISTRO"
+          rosdep install --from-paths host/ros2 --ignore-src -y --rosdistro "$ROS_DISTRO"
+      - name: iMuninn Python client from this checkout
+        # Built as a wheel, then installed the way the package README describes: into a virtual
+        # environment that also sees the ROS Python packages.
+        run: |
+          python3 -m venv /opt/build-venv
+          /opt/build-venv/bin/pip install -q --upgrade pip build
+          /opt/build-venv/bin/python -m build --wheel --outdir /opt/wheels host/python
+          python3 -m venv --system-site-packages /opt/imuninn-venv
+          /opt/imuninn-venv/bin/pip install "imuninn[video] @ file://$(ls /opt/wheels/imuninn-*.whl)"
+          /opt/imuninn-venv/bin/pip list
+      - name: Build
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          source /opt/imuninn-venv/bin/activate
+          mkdir -p /ws/src && ln -s "$GITHUB_WORKSPACE/host/ros2/imuninn_ros" /ws/src/imuninn_ros
+          cd /ws && colcon build --event-handlers console_direct+
+      - name: Test
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          source /opt/imuninn-venv/bin/activate
+          cd /ws
+          colcon test --event-handlers console_direct+
+          colcon test-result --verbose
+          # A skipped test means the Python client was not found here: a broken setup, not a pass.
+          colcon test-result --all | tail -n 1 | grep ", 0 skipped"
+
+  ci-ok:
+    # Passes when every job above passed or was skipped by the path rules.
+    needs: [changes, python-test, python-package, generated-code, generated-docs, ros2]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1 ;; esac

@@ -7,7 +7,14 @@ name: web-viewer-pages
 on:
   push:
     branches: [main]
-    paths: ["host/web/**", "docs/design/tokens.css", ".github/workflows/web-viewer-pages.yml"]
+    # host/web plus what it imports from elsewhere: the .proto, the design tokens, the built-in profiles.
+    paths:
+      - "host/web/**"
+      - "!host/web/README.md"
+      - "protocol/imuninn.proto"
+      - "docs/design/tokens.css"
+      - "host/python/src/imuninn/profiles/**"
+      - ".github/workflows/web-viewer-pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -21,6 +28,8 @@ concurrency:
 
 jobs:
   build:
+    # Pages is set up on the public repository only; the private copy of this workflow stays idle.
+    if: github.repository == 'Bardreamaster/imuninn'
     runs-on: ubuntu-latest
     defaults:
       run:

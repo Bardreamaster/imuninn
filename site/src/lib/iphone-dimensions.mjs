@@ -81,39 +81,55 @@ export function related(key) {
 
 const ld = (json) => ({ tag: "script", attrs: { type: "application/ld+json" }, content: JSON.stringify(json).replace(/</g, "\\u003c") });
 const HUB_NAME = { zh: "iPhone 尺寸与摄像头位置", en: "iPhone dimensions & camera positions" };
+// Google's Dataset rich results want description, license and creator on every Dataset node,
+// nested ones (hasPart / isPartOf) included. The data ships in the repo, so it carries the repo's
+// licence (MIT OR Apache-2.0).
+const LICENSE = ["https://spdx.org/licenses/MIT.html", "https://spdx.org/licenses/Apache-2.0.html"];
+const CREATOR = { "@type": "Person", name: "WEI Jinqi", url: "https://github.com/Bardreamaster" };
+const datasetCommon = { license: LICENSE, creator: CREATOR, isAccessibleForFree: true };
+
+function modelDescription(lang, d) {
+  const zh = lang === "zh";
+  const roles = d.rear.map((c) => (zh ? { main: "主摄", ultra_wide: "超广角", telephoto: "长焦" } : { main: "main", ultra_wide: "ultra-wide", telephoto: "telephoto" })[c.role]);
+  const size = `${mm(d.width)} × ${mm(d.height)} × ${mm(d.thickness)} mm`;
+  return zh
+    ? `${d.name} 机身 ${size}，镜头凸起 ${mm(d.bump)} mm。${roles.join("、")}、闪光灯、MagSafe 和前摄到边缘的距离，取自 Apple 尺寸图，可 3D 查看并下载 glb / URDF / MJCF。`
+    : `The ${d.name} measures ${size}, with a ${mm(d.bump)} mm camera bump. Distances from the edges to the ${roles.join(", ")} cameras, flash, MagSafe and front camera, from Apple's drawing, in 3D, with glb / URDF / MJCF downloads.`;
+}
 
 export function hubMeta(lang) {
   const n = KEYS.length;
   const zh = lang === "zh";
   const title = zh ? `iPhone 尺寸与摄像头位置：全部 ${n} 款机型数据和 3D 模型` : `iPhone dimensions & camera positions for all ${n} models, with 3D models`;
-  const description = zh
-    ? `iPhone 12 到 18 Pro、Air、16e、SE 共 ${n} 款机型的机身尺寸、镜头凸起高度、摄像头 / 闪光灯 / MagSafe 位置，取自 Apple 尺寸图，可 3D 查看并下载 glb、URDF、MJCF。`
-    : `Body size, camera bump height and the positions of every camera, the flash and MagSafe for ${n} iPhone models (12 to 18 Pro, Air, 16e, SE), from Apple's dimensional drawings, in 3D, with glb, URDF and MJCF downloads.`;
+  const description = hubDescription(lang);
   const url = SITE + pageUrl(lang);
   const head = [ld({
     "@context": "https://schema.org", "@type": "Dataset",
     name: HUB_NAME[lang], description, url, inLanguage: zh ? "zh-CN" : "en",
     keywords: zh ? ["iPhone 尺寸", "iPhone 尺寸图", "iPhone 摄像头位置", "iPhone 镜头凸起", "MagSafe 位置", "手机壳设计", "iPhone 3D 模型", "URDF"]
       : ["iPhone dimensions", "iPhone dimensional drawing", "iPhone camera position", "camera bump", "MagSafe position", "case design", "iPhone 3D model", "URDF", "MJCF"],
-    creator: { "@type": "Organization", name: "iMuninn", url: SITE },
-    isAccessibleForFree: true,
+    ...datasetCommon,
     isBasedOn: KEYS.map((k) => DATA.models[k].drawing.url),
     variableMeasured: ["width", "height", "thickness", "camera bump height", "camera positions", "MagSafe centre", "display active area"],
     distribution: [{ "@type": "DataDownload", encodingFormat: "application/json", contentUrl: SITE + DATA_URL }],
-    hasPart: KEYS.map((k) => ({ "@type": "Dataset", name: `${DATA.models[k].name} ${zh ? "尺寸" : "dimensions"}`, url: SITE + pageUrl(lang, k) })),
+    hasPart: KEYS.map((k) => ({ "@type": "Dataset", name: `${DATA.models[k].name} ${zh ? "尺寸" : "dimensions"}`,
+      description: modelDescription(lang, describe(k)), url: SITE + pageUrl(lang, k), ...datasetCommon })),
   })];
   return { title, description, head };
+}
+
+function hubDescription(lang) {
+  const n = KEYS.length;
+  return lang === "zh"
+    ? `iPhone 12 到 18 Pro、Air、16e、SE 共 ${n} 款机型的机身尺寸、镜头凸起高度、摄像头 / 闪光灯 / MagSafe 位置，取自 Apple 尺寸图，可 3D 查看并下载 glb、URDF、MJCF。`
+    : `Body size, camera bump height and the positions of every camera, the flash and MagSafe for ${n} iPhone models (12 to 18 Pro, Air, 16e, SE), from Apple's dimensional drawings, in 3D, with glb, URDF and MJCF downloads.`;
 }
 
 export function modelMeta(lang, key) {
   const d = describe(key);
   const zh = lang === "zh";
-  const roles = d.rear.map((c) => (zh ? { main: "主摄", ultra_wide: "超广角", telephoto: "长焦" } : { main: "main", ultra_wide: "ultra-wide", telephoto: "telephoto" })[c.role]);
-  const size = `${mm(d.width)} × ${mm(d.height)} × ${mm(d.thickness)} mm`;
   const title = zh ? `${d.name} 尺寸、摄像头位置与 3D 模型` : `${d.name} dimensions, camera positions & 3D model`;
-  const description = zh
-    ? `${d.name} 机身 ${size}，镜头凸起 ${mm(d.bump)} mm。${roles.join("、")}、闪光灯、MagSafe 和前摄到边缘的距离，取自 Apple 尺寸图，可 3D 查看并下载 glb / URDF / MJCF。`
-    : `The ${d.name} measures ${size}, with a ${mm(d.bump)} mm camera bump. Distances from the edges to the ${roles.join(", ")} cameras, flash, MagSafe and front camera, from Apple's drawing, in 3D, with glb / URDF / MJCF downloads.`;
+  const description = modelDescription(lang, d);
   const url = SITE + pageUrl(lang, key);
   const FORMATS = { glb: "model/gltf-binary", urdf: "application/xml", mjcf: "application/xml" };
   const head = [
@@ -121,10 +137,9 @@ export function modelMeta(lang, key) {
       "@context": "https://schema.org", "@type": "Dataset",
       name: title, description, url, inLanguage: zh ? "zh-CN" : "en",
       keywords: [d.name, ...(zh ? ["尺寸", "尺寸图", "摄像头位置", "镜头凸起", "MagSafe", "3D 模型"] : ["dimensions", "dimensional drawing", "camera position", "camera bump", "MagSafe", "3D model"])],
-      creator: { "@type": "Organization", name: "iMuninn", url: SITE },
-      isAccessibleForFree: true,
+      ...datasetCommon,
       isBasedOn: d.m.drawing.url,
-      isPartOf: { "@type": "Dataset", name: HUB_NAME[lang], url: SITE + pageUrl(lang) },
+      isPartOf: { "@type": "Dataset", name: HUB_NAME[lang], description: hubDescription(lang), url: SITE + pageUrl(lang), ...datasetCommon },
       distribution: Object.entries(d.files).map(([f, v]) => ({ "@type": "DataDownload", name: f.toUpperCase(), encodingFormat: FORMATS[f], contentUrl: SITE + v.href })),
     }),
     ld({
